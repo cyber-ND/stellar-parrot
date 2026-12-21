@@ -1,0 +1,13 @@
+{
+  "name": "stellar-parrot-offchain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "backfill": "node src/collect.mjs backfill",
+    "poll": "node src/collect.mjs poll",
+    "feeds": "node src/feeds.mjs"
+  },
+  "dependencies": { "@stellar/stellar-sdk": "^17.5.0" }
+}
