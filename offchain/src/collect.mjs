@@ -11,7 +11,7 @@ import { appendFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  FEEDS, SAC, makeServer, simulate, lastPrice, priceAt,
+  FEEDS, SAC, makeServer, simulate, lastPrice, priceAt, NO_DATA,
   assetSymbol, assetAddress, normalise, NORM_DECIMALS,
 } from './feeds.mjs';
 
@@ -58,15 +58,34 @@ async function servedBy(server, network, feed) {
     // An asset can be advertised and still return nothing — DOT, MATIC, ATOM
     // and DAI do exactly that on reflector-cex. Probe before committing to it.
     const probe = await lastPrice(server, network, feed, ref);
-    if (probe) out.push({ sym, ref });
+    if (probe.price) out.push({ sym, ref });
   }
   return out;
 }
 
-async function backfill(network, hours) {
+/** Keys of rows already on disk, so a re-run resumes instead of refetching. */
+function alreadyHave() {
+  const have = new Set();
+  if (!existsSync(FILE)) return have;
+  for (const line of readFileSync(FILE, 'utf8').split('\n')) {
+    if (!line) continue;
+    try {
+      const r = JSON.parse(line);
+      if (r.bucket !== undefined) have.add(`${r.feed}|${r.asset}|${r.bucket}`);
+    } catch {}
+  }
+  return have;
+}
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function backfill(network, hours, paceMs = 120) {
   const server = makeServer(network);
   const now = Math.floor(Date.now() / 1000);
-  let total = 0, missing = 0;
+  const have = alreadyHave();
+  if (have.size) console.log(`resuming: ${have.size} buckets already collected\n`);
+
+  let total = 0, missing = 0, skipped = 0;
 
   for (const feed of FEEDS[network]) {
     if (!feed.history) {
@@ -80,22 +99,40 @@ async function backfill(network, hours) {
       const step = feed.resolution;
       const base = Math.floor(now / step) * step;
       const steps = Math.floor((hours * 3600) / step);
-      const rows = [];
-      let gaps = 0;
+      let rows = [], gaps = 0, mine = 0, had = 0, failures = 0, gaveUp = false;
 
       for (let i = 0; i <= steps; i++) {
         const t = base - i * step;
+        if (have.has(`${feed.id}|${sym}|${t}`)) { had++; continue; }
+
         const q = await priceAt(server, network, feed, ref, t);
-        if (q) rows.push({ ...row(feed, sym, q, now), bucket: t });
-        else gaps++;
+        if (q.failed) {
+          // Our problem, not the feed's. Never record it as a gap.
+          failures++;
+          if (failures >= 20) {
+            gaveUp = true;
+            console.log(`  ${sym}: stopping — ${failures} RPC failures, last: ${q.why}`);
+            break;
+          }
+          await pause(2000);
+          continue;
+        }
+        if (q === NO_DATA) gaps++;
+        else {
+          rows.push({ ...row(feed, sym, q, now), bucket: t });
+          mine++;
+          failures = 0;
+        }
+        // Flush often: a crash should cost seconds of work, not the whole asset.
+        if (rows.length >= 50) { write(rows); rows = []; }
+        if (paceMs) await pause(paceMs);
       }
       if (rows.length) write(rows);
-      total += rows.length;
-      missing += gaps;
-      console.log(`  ${sym}: ${rows.length} rows, ${gaps} empty buckets`);
+      total += mine; missing += gaps; skipped += had;
+      console.log(`  ${sym}: +${mine} new, ${had} already held, ${gaps} empty buckets, ${failures} rpc failures${gaveUp ? ' (STOPPED EARLY)' : ''}`);
     }
   }
-  console.log(`\nbackfill done: ${total} rows, ${missing} empty buckets -> ${FILE}`);
+  console.log(`\nbackfill done: +${total} new rows, ${skipped} already held, ${missing} empty buckets -> ${FILE}`);
 }
 
 async function poll(network, everySeconds, forMinutes) {
@@ -120,7 +157,7 @@ async function poll(network, everySeconds, forMinutes) {
     for (const feed of FEEDS[network]) {
       for (const { sym, ref } of served.get(feed.id) ?? []) {
         const q = await lastPrice(server, network, feed, ref);
-        if (!q) continue;
+        if (!q.price) continue;
         const key = `${feed.id}|${sym}|${q.timestamp}`;
         if (seen.has(key)) continue;
         seen.add(key);

@@ -62,11 +62,27 @@ export function makeServer(network) {
   return new rpc.Server(NETWORKS[network].rpc);
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Public RPC pushes back under load. These are worth waiting out, not failing on. */
+function isTransient(err) {
+  const code = err?.code ?? err?.response?.data?.code;
+  if (code === -32004 || code === -32603) return true;          // queue full, internal
+  const msg = String(err?.message ?? err).toLowerCase();
+  return msg.includes('queue full') || msg.includes('rate') ||
+         msg.includes('timeout') || msg.includes('econnreset') ||
+         msg.includes('socket') || msg.includes('502') || msg.includes('503');
+}
+
 /**
  * Read-only contract call by simulation. Costs nothing and needs no account,
  * which is why the whole learning loop is free to run.
+ *
+ * Retries transient RPC pushback with exponential backoff. A backfill makes
+ * thousands of calls against a shared public endpoint, so being told to wait
+ * is the normal case, not an error.
  */
-export async function simulate(server, network, contractId, fn, args = []) {
+export async function simulate(server, network, contractId, fn, args = [], attempts = 6) {
   const source = new Account(Keypair.random().publicKey(), '0');
   const tx = new TransactionBuilder(source, {
     fee: '1000000',
@@ -76,10 +92,20 @@ export async function simulate(server, network, contractId, fn, args = []) {
     .setTimeout(30)
     .build();
 
-  const sim = await server.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(sim)) return { error: sim.error.slice(0, 200) };
-  if (!sim.result?.retval) return { error: 'no return value' };
-  return { value: scValToNative(sim.result.retval) };
+  let lastErr;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const sim = await server.simulateTransaction(tx);
+      if (rpc.Api.isSimulationError(sim)) return { error: sim.error.slice(0, 200) };
+      if (!sim.result?.retval) return { error: 'no return value' };
+      return { value: scValToNative(sim.result.retval) };
+    } catch (err) {
+      lastErr = err;
+      if (!isTransient(err) || i === attempts - 1) break;
+      await sleep(400 * 2 ** i + Math.random() * 200);
+    }
+  }
+  return { error: `rpc: ${String(lastErr?.message ?? lastErr).slice(0, 160)}`, transient: isTransient(lastErr) };
 }
 
 /** Scale a feed's native price to NORM_DECIMALS so feeds are comparable. */
@@ -91,18 +117,25 @@ export function normalise(price, decimals) {
     : p / 10n ** BigInt(decimals - NORM_DECIMALS);
 }
 
-export async function lastPrice(server, network, feed, asset) {
-  const r = await simulate(server, network, feed.contract, 'lastprice', [asset]);
-  if (r.error || !r.value) return null;
+// Callers must be able to tell "the feed has no price here" from "we could not
+// ask". Conflating them turns our own outages into fake feed outages, and the
+// learner reads gap statistics to set staleness tolerances.
+export const NO_DATA = Object.freeze({ nodata: true });
+
+function unwrap(r) {
+  if (r.error) return { failed: true, why: r.error };
+  if (!r.value) return NO_DATA;
   return { price: r.value.price.toString(), timestamp: Number(r.value.timestamp) };
 }
 
+export async function lastPrice(server, network, feed, asset) {
+  return unwrap(await simulate(server, network, feed.contract, 'lastprice', [asset]));
+}
+
 export async function priceAt(server, network, feed, asset, timestamp) {
-  const r = await simulate(server, network, feed.contract, 'price', [
+  return unwrap(await simulate(server, network, feed.contract, 'price', [
     asset, nativeToScVal(timestamp, { type: 'u64' }),
-  ]);
-  if (r.error || !r.value) return null;
-  return { price: r.value.price.toString(), timestamp: Number(r.value.timestamp) };
+  ]));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
