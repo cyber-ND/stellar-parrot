@@ -20,9 +20,10 @@ cost nothing.
 
 | What we measured | Value | What it breaks |
 |---|---|---|
-| XLM/USD across three feeds, same instant | `$0.110764` · `$0.110838` · `$0.110601` | **21 bps apart on a calm day.** A 10 bps divergence band rejects a normal market; a 100 bps band would not notice a real break. |
+| XLM/USD, reflector-cex vs reflector-dex, 253 shared 5-min buckets over 21.1 h | median **8 bps**, p90 16, p99 25, max 30 | A 10 bps band would reject a large share of an ordinary day; a 100 bps band **never fired once in 21 hours**. Neither number was measured by whoever typed it. |
 | Reflector resolution vs RedStone resolution | **300 s** vs **43 200 s** | 144×. One global staleness rule cannot serve both: 60 s discards every Reflector price, 12 h accepts an 11-hour-old RedStone price. |
 | Reflector CEX `assets()` vs what it serves | 16 advertised, **4 return nothing** (DOT, MATIC, ATOM, DAI) | A guard that medians the advertised list silently averages in a zero. |
+| reflector-dex quoting USDC, its own base asset | **265 buckets, one distinct value, flat for 22 h** | It is the constant 1.0, not a price. It looks like the most reliable feed in the set and carries no information at all. |
 
 ## How it is split
 
@@ -95,6 +96,11 @@ Honest status as of **2026-12-21**, the day the repo was started.
   never reported as a measured result.
 - **The brake's margin constants are chosen, not derived.** 2%, floor 5, cap 250
   are judgement calls.
+- **An early claim here was overstated and has been corrected.** The first
+  version of this README read "21 bps apart on a calm day" from a single live
+  three-feed reading. Backfilling 21 hours showed the pairwise cex/dex median is
+  **8 bps**, and that the 21 bps instant sat near the 96th percentile. One
+  sample was not a typical day. The distribution replaced it.
 
 ## Licence
 

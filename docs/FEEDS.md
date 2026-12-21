@@ -45,3 +45,50 @@ Note the ages. Reflector buckets to 5-minute boundaries, so every asset reads at
 the same age simultaneously; RedStone updates continuously. Age against a
 wall clock means something different for each, which is why the policy carries a
 `max_age` per feed instead of one constant.
+
+## Divergence, measured over the retention window
+
+Backfilled 2026-12-21: 1,795 rows, 21.1–22.0 h per series, 0 RPC failures.
+
+`|reflector-cex − reflector-dex|` on shared 5-minute buckets, in basis points:
+
+| Asset | buckets | median | p90 | p99 | max | over 100 bps |
+|---|---|---|---|---|---|---|
+| XLM | 253 | 8 | 16 | 25 | 30 | 0.0% |
+| USDC | 255 | 6 | 6 | 7 | 7 | 0.0% |
+
+A 100 bps divergence band — the common hand-typed value, and policy v1 here —
+**did not fire once in 21 hours**. It is not protecting anything. A 10 bps band
+would reject a large share of ordinary buckets. The usable band is somewhere
+between, and it differs per asset: XLM's p99 is 25 bps, USDC's is 7.
+
+Note the measure. The 21 bps quoted from a single live reading was the spread
+across *three* feeds at one instant; the table above is the *pairwise* cex/dex
+difference across a full window. Both are true and they are not the same number.
+The instant reading sat near this distribution's 96th percentile — it was not a
+typical moment, and quoting it as one was wrong.
+
+## A feed that is not a feed
+
+`reflector-dex` quoting **USDC** returns 265 buckets with **one** distinct value,
+flat across the whole 22 hours. USDC is that contract's base asset, so the series
+is the constant 1.0.
+
+By every naive health signal it is the best feed in the set: never stale, never
+divergent, perfectly consistent. It carries no information. Any self-quote
+against a feed's own base must be excluded before the learner sees it, or it will
+learn that the most trustworthy source is the one that cannot say anything.
+
+## Flat runs
+
+Longest run of identical consecutive prices, as a liveness check:
+
+| Series | longest flat run |
+|---|---|
+| reflector-cex XLM | 2 |
+| reflector-cex BTC, ETH, USDC, EURC | 1 |
+| reflector-dex XLM | 1 |
+| reflector-dex USDC | **265** (the base-asset constant above) |
+
+Reflector CEX updates nearly every bucket. The data is live, not a cached value
+being re-served.
