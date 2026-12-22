@@ -17,10 +17,53 @@ committed snapshot `sha256:56c4e3b63bd3e1a5`.
 
 ---
 
-## The finding that matters most
+## The finding that matters most, and the correction to it
 
-**On real mainnet data the guard is unnecessary.** Over 21 hours no feed was
-ever materially wrong, so accepting everything blindly scores a perfect 1000:
+Earlier versions of this document led with *"over 21 hours no feed was ever
+materially wrong."* **That was false.** The reference was the median of the same
+feeds being graded, so a quote could only read as wrong if the feeds disagreed
+with each other — a measure of agreement wearing the label of accuracy. Both
+outside audits named it the limitation most likely to invalidate everything.
+
+It is fixed rather than disclosed. `npm run independent` fetches Coinbase
+XLM-USD spot, which feeds no oracle here, and `npm run honest` reruns the whole
+evaluation under both labels. XLM, held out:
+
+| reference | learned | hand-typed | accept everything | wrong |
+|---|---|---|---|---|
+| self-referential (feeds' own median) | 1000 | 987 | 1000 | **0** |
+| **independent (Coinbase spot)** | **898** | 885 | **898** | **3** |
+
+Three of 617 served prices were materially wrong. The old label scored them
+perfect. Per-quote accuracy against independent spot:
+
+| series | n | median | p90 | p99 | max | >50 bps |
+|---|---|---|---|---|---|---|
+| Coinbase vs Kraken *(noise floor)* | 682 | 2.8 | 7.8 | 17.3 | 21.8 | 0 |
+| reflector-cex | 259 | 7.8 | 21.2 | 36.0 | **50.5** | 1 |
+| reflector-dex | 256 | 12.0 | 28.6 | 43.6 | 49.8 | 0 |
+| redstone | 3 | 6.7 | 11.5 | 11.5 | 11.5 | 0 |
+
+Oracle error runs ~3.5× the spread between two real exchanges. That is a real
+measurement of oracle quality, and it is the number this project should have
+been reporting from the start.
+
+### The guard still does not help on real data — and now we know why
+
+Learned 898, accept-everything 898. Identical. The three wrong prices are
+**common-mode**: both Reflector feeds drift from spot together, never disagree,
+and a cross-feed divergence band is structurally incapable of seeing that. The
+honest conclusion is that this class of guard addresses feed *disagreement*,
+not feed *error*, and on this window the error that actually occurred was the
+kind it cannot catch.
+
+Under the independent label the fault result survives: learned **887**,
+hand-typed 446, accept-everything **455**.
+
+### What the old label said
+
+**On real mainnet data the guard is unnecessary.** Accepting everything blindly
+scores a perfect 1000 under the feeds' own median:
 
 | XLM, real data, held out | net_per_1k | usable | wrong | halt |
 |---|---|---|---|---|
@@ -121,12 +164,13 @@ counts is learned against accept-everything, and the learner loses.
 
 ## Limits that bound every number above
 
-1. **The label comes from the feeds being judged.** The reference is the median
-   of these same feeds' publications in a ±15 min window. With two correlated
-   Reflector feeds, a quote only reads as wrong if they disagree by >100 bps —
-   which the divergence table says never happened. So "no feed was materially
-   wrong" is close to **arithmetically forced**: it measures agreement, not
-   accuracy. There is no independent price source in this repo.
+1. **Fixed, not disclosed: there is now an independent reference** (Coinbase
+   XLM-USD), and it changed the headline — see the top of this document. What
+   remains: it covers **XLM only**, Kraken's public endpoint spans about 12 h so
+   it calibrates the noise floor rather than grading the full window, and every
+   **USDC** figure below is still self-referential and inherits the weaker
+   claim. Spot is per-minute while feeds publish every 5 minutes, so some
+   measured error is publication lag, not inaccuracy; the two are not separated.
 2. **XLM is two feeds.** RedStone appears in 13 of 1,294 ticks (1.0%) and in no
    fit window at all. Its `max_age` in any "learned" XLM policy is the seed
    value, untouched, because the learner never saw a RedStone quote.

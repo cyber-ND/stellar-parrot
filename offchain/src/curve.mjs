@@ -41,7 +41,7 @@ for (let start = WARM; start < faulted.length; start += CHUNK) {
 
   points.push({
     tick: start + chunk.length,
-    at: chunk[chunk.length - 1].at,
+    at: chunk[chunk.length - 1].bucket,
     learned: net(acc.learned.u, acc.learned.w, acc.learned.h),
     handTyped: net(acc.hand.u, acc.hand.w, acc.hand.h),
     acceptEverything: net(acc.accept.u, acc.accept.w, acc.accept.h),

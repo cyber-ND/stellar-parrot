@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { NORM_DECIMALS } from './feeds.mjs';
 // What the guard is for, written as a number.
 //
 // A lending protocol consumes one price per tick. Three things can happen:
@@ -38,6 +40,34 @@ export const DEFAULTS = {
  * to this scorer. "No feed was materially wrong" means "no feed disagreed
  * materially with the others", which is a weaker statement.
  */
+/**
+ * An INDEPENDENT reference, built from exchange spot that no oracle here feeds.
+ * Returns null if the file has not been fetched, so callers can fall back and
+ * say which label they used rather than silently switching.
+ *
+ * Grading against this is the difference between measuring accuracy and
+ * measuring agreement. Run `node src/independent.mjs XLM` first.
+ */
+export function buildIndependentReference(asset) {
+  const file = new URL(`../../data/independent-${asset}.jsonl`, import.meta.url);
+  if (!existsSync(file)) return null;
+  const spot = new Map();
+  for (const line of readFileSync(file, 'utf8').trim().split('\n')) {
+    const r = JSON.parse(line);
+    if (r.coinbase !== undefined) spot.set(r.t, r.coinbase);
+  }
+  if (!spot.size) return null;
+  const SCALE = 10n ** BigInt(NORM_DECIMALS);
+  return function referenceAt(t) {
+    const m = Math.floor(t / 60) * 60;
+    // the quote's own minute, else the minute either side; nothing further,
+    // because a wider reach would start hiding staleness in the label
+    const v = spot.get(m) ?? spot.get(m - 60) ?? spot.get(m + 60);
+    if (v === undefined) return null;
+    return BigInt(Math.round(v * Number(SCALE)));
+  };
+}
+
 export function buildReference(rows, asset, opts = {}) {
   const { windowSec, minRefObs } = { ...DEFAULTS, ...opts };
   const pubs = rows

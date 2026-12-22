@@ -1,0 +1,58 @@
+{
+  "asset": "XLM",
+  "source": "Coinbase XLM-USD spot",
+  "series": [
+    {
+      "name": "coinbase vs kraken",
+      "n": 682,
+      "median": 2.8,
+      "p90": 7.8,
+      "p99": 17.3,
+      "max": 21.8,
+      "over50": 0,
+      "floor": true
+    },
+    {
+      "name": "reflector-cex",
+      "n": 259,
+      "median": 7.8,
+      "p90": 21.2,
+      "p99": 36,
+      "max": 50.5,
+      "over50": 1,
+      "floor": false
+    },
+    {
+      "name": "reflector-dex",
+      "n": 256,
+      "median": 12,
+      "p90": 28.6,
+      "p99": 43.6,
+      "max": 49.8,
+      "over50": 0,
+      "floor": false
+    },
+    {
+      "name": "redstone",
+      "n": 3,
+      "median": 6.7,
+      "p90": 11.5,
+      "p99": 11.5,
+      "max": 11.5,
+      "over50": 0,
+      "floor": false
+    },
+    {
+      "name": "ALL oracle quotes",
+      "n": 518,
+      "median": 9.8,
+      "p90": 25.6,
+      "p99": 41.1,
+      "max": 50.5,
+      "over50": 1,
+      "floor": false
+    }
+  ],
+  "worst": 50.5,
+  "tolerance": 50
+}

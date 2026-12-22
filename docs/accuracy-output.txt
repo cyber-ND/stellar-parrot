@@ -1,0 +1,13 @@
+XLM graded against Coinbase XLM-USD spot — an independent source, in bps
+
+  coinbase vs kraken         n=  682  median    2.8  p90    7.8  p99   17.3  max    21.8  >50bps: 0 (0.00%)   <- the noise floor
+
+  reflector-cex              n=  259  median    7.8  p90   21.2  p99   36.0  max    50.5  >50bps: 1 (0.39%)
+  reflector-dex              n=  256  median   12.0  p90   28.6  p99   43.6  max    49.8  >50bps: 0 (0.00%)
+  redstone                   n=    3  median    6.7  p90   11.5  p99   11.5  max    11.5  >50bps: 0 (0.00%)
+
+  ALL oracle quotes          n=  518  median    9.8  p90   25.6  p99   41.1  max    50.5  >50bps: 1 (0.19%)
+
+Worst single oracle quote against independent spot: 50.5 bps
+Tolerance used throughout this project: 50 bps
+=> At least one quote WAS materially wrong by an independent measure.

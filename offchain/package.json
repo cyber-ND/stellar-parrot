@@ -20,7 +20,10 @@
     "test": "node --test test/units.test.mjs",
     "mutants": "node test/mutants.mjs",
     "site": "node src/serve.mjs",
-    "curve": "node src/curve.mjs"
+    "curve": "node src/curve.mjs",
+    "independent": "node src/independent.mjs XLM",
+    "accuracy": "node src/accuracy.mjs XLM",
+    "honest": "node src/honest.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0"

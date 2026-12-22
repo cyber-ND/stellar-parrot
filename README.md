@@ -26,15 +26,35 @@ so nobody can wave a bad policy through.
 
 ## Read this before the numbers
 
-**On 21 hours of calm mainnet data, no feed was ever materially wrong.** The
-worst single quote was 32 bps off on XLM against a 50 bps tolerance. On real
-data, accepting everything blindly scores a perfect 1000 and **the guard is
-unnecessary**. That is the honest headline and it is not the one this project
-set out to write.
+This project spent most of its life reporting that **no feed was ever
+materially wrong**. That claim was false, and it was false for a reason worth
+reading: the reference price was the median of the same feeds being judged, so
+a quote could only look wrong if the feeds disagreed with each other. It
+measured agreement and called it accuracy.
+
+Graded instead against **Coinbase XLM-USD spot**, which is not an input to any
+oracle here (`npm run accuracy`):
+
+| graded against | ticks | median err | p99 | max | served prices >50 bps |
+|---|---|---|---|---|---|
+| Coinbase vs Kraken — *the noise floor between two real exchanges* | 682 | 2.8 bps | 17.3 | 21.8 | 0 |
+| reflector-cex | 259 | 7.8 bps | 36.0 | **50.5** | 1 |
+| reflector-dex | 256 | 12.0 bps | 43.6 | 49.8 | 0 |
+
+So oracle error runs about **3.5× the spread between two real exchanges**, and
+on the held-out half **3 of 617 served prices were materially wrong** — where
+the self-referential label scored a flawless zero.
+
+**The guard still does not help on real data**, and now for a sharper reason.
+Those three errors are *common-mode*: both Reflector feeds drift from spot
+together, so they never disagree, and a cross-feed divergence band is blind to
+common-mode error **by construction**. Catching those needs an off-chain price,
+which is the thing an oracle exists to avoid needing.
 
 Every figure in which the guard earns its keep comes from **injected faults**,
-labelled simulated wherever it appears. And those figures turn on an assumption
-that deserves its own section:
+labelled simulated wherever it appears. Against the independent reference the
+fault result survives — learned 887, accept-everything 455 — but it turns on an
+assumption that deserves its own section:
 
 ### The guard's value depends on how big you think a bad quote is
 
@@ -144,12 +164,21 @@ seed accepts strict improvements only, so a parameter the data cannot constrain
 kept its initialisation of 100 bps, and that constant was published as a
 learned result on the same page that attacked hand-typed constants.
 
-**The label comes from the feeds being judged.** The reference price is the
-median of the same feeds' own publications in a ±15 min window. There is no
-independent price source anywhere in this repo. So "no feed was materially
-wrong" measures **agreement, not accuracy** — if both Reflector feeds were
-wrong together, nothing here would notice. This is the limitation most likely
-to matter and it is not fixable without a third-party price.
+**A divergence guard cannot see common-mode error.** This is now measured
+rather than suspected: the three materially-wrong prices on the held-out half
+are ones both Reflector feeds got wrong together. No cross-feed rule can catch
+them. `npm run honest` runs the whole evaluation under both labels side by side
+so the gap is visible instead of argued about.
+
+**The independent reference covers XLM only**, and one exchange at full span —
+Kraken's public OHLC endpoint returns about 12 hours, so it calibrates the noise
+floor rather than grading the full window. USDC is still scored
+self-referentially, so every USDC number below inherits the weaker claim.
+
+**Spot is sampled per minute; the feeds publish every 5 minutes.** A quote is
+compared to spot at its own publication minute, so some of the measured error
+is genuine publication lag rather than inaccuracy. The two are not separated
+here.
 
 **XLM is two feeds, not three.** RedStone appears in 13 of 1,294 ticks (1.0%)
 and in **zero** ticks of any fit window. The founding argument — Reflector's
