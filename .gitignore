@@ -9,3 +9,4 @@ data/*.json
 !data/.gitkeep
 test_snapshots/
 .DS_Store
+data/poll.log
