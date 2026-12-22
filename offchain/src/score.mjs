@@ -28,8 +28,15 @@ export const DEFAULTS = {
  * be judged against.
  *
  * This window looks forward as well as back. That is legitimate for a label and
- * illegitimate for a feature: the guard never sees it. `leakage.mjs` is what
- * proves the separation held.
+ * illegitimate for a feature: the guard never sees it. `leakage.mjs` tests that
+ * separation by trying to break it — see its header for what it can catch and
+ * what it cannot.
+ *
+ * KNOWN LIMIT, stated here because it bounds every figure this file produces:
+ * the reference is the median of the feeds being graded. Where two feeds share
+ * an operator and track each other closely, a bias common to both is invisible
+ * to this scorer. "No feed was materially wrong" means "no feed disagreed
+ * materially with the others", which is a weaker statement.
  */
 export function buildReference(rows, asset, opts = {}) {
   const { windowSec, minRefObs } = { ...DEFAULTS, ...opts };
@@ -56,7 +63,9 @@ export function buildReference(rows, asset, opts = {}) {
 export function errBps(price, ref) {
   if (ref === 0n) return Infinity;
   const d = price > ref ? price - ref : ref - price;
-  return Number((d * 10000n) / ref);
+  // Round rather than truncate. Truncating made a 49.9 bps error read as 49 and
+  // slip under a 50 bps tolerance, biasing every table toward "usable".
+  return Number((d * 20000n / ref + 1n) / 2n);
 }
 
 /**

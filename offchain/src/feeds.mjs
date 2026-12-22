@@ -142,6 +142,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const network = process.argv[2] || 'mainnet';
   const server = makeServer(network);
   console.log(`feed registry check — ${network}\n`);
+  let bad = 0;
   for (const feed of FEEDS[network]) {
     const d = await simulate(server, network, feed.contract, 'decimals');
     const r = await simulate(server, network, feed.contract, 'resolution');
@@ -157,5 +158,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       `  base ${feed.base.padEnd(5)}${okB ? '✓' : '✗ GOT ' + baseRaw}` +
       `  assets ${a.value ? a.value.length : a.error}`
     );
+    if (!okD || !okR || !okB) bad++;
   }
+  // Exit non-zero on mismatch. Printing ✗ and returning 0 made this a no-op
+  // anywhere it was actually relied on.
+  if (bad) {
+    console.log(`\n${bad} feed(s) disagree with the registry`);
+    process.exit(1);
+  }
+  console.log('\nregistry matches every live contract');
 }

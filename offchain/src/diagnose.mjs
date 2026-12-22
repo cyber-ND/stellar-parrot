@@ -33,7 +33,7 @@ for (const { asset } of usableAssets(rows)) {
   console.log(`  individual quotes: ${seen}, materially wrong: ${off} (${(100 * off / Math.max(seen, 1)).toFixed(2)}%), worst ${maxErr} bps`);
   for (const [f, s] of Object.entries(byFeed)) {
     const ages = s.ages.sort((a, b) => a - b);
-    const p = (q) => ages[Math.min(ages.length - 1, Math.floor(ages.length * q))];
+    const p = (q) => ages[Math.min(ages.length, Math.max(1, Math.ceil(ages.length * q))) - 1];
     console.log(`    ${f.padEnd(15)} n=${String(s.n).padStart(4)} wrong=${String(s.bad).padStart(3)} worst=${String(s.worst).padStart(5)}bps  age p50=${p(.5)}s p90=${p(.9)}s p99=${p(.99)}s max=${ages[ages.length - 1]}s`);
   }
 

@@ -31,6 +31,7 @@ pub enum GuardError {
     NotInitialised = 2,
     NoRules = 3,
     UnknownVersion = 4,
+    BadQuorum = 5,
 }
 
 /// What the guard is willing to believe from one feed.
@@ -130,6 +131,7 @@ impl Guard {
         if seed.rules.is_empty() {
             return Err(GuardError::NoRules);
         }
+        check_quorum(&seed)?;
         let mut seed = seed;
         seed.version = 1;
         seed.published_at = env.ledger().timestamp();
@@ -204,6 +206,7 @@ impl Guard {
         if candidate.rules.is_empty() {
             return Err(GuardError::NoRules);
         }
+        check_quorum(&candidate)?;
 
         let needed = incumbent
             .net_per_1k
@@ -283,7 +286,10 @@ impl Guard {
         }
 
         let used = fresh.len();
-        if used < policy.min_quorum {
+        // `used == 0` is checked explicitly as well as against the quorum:
+        // check_quorum makes a zero quorum uninstallable, but a stored policy
+        // must never be able to trap the contract regardless of how it got there.
+        if used == 0 || used < policy.min_quorum {
             return Ok(Verdict {
                 accepted: false,
                 price: 0,
@@ -337,6 +343,17 @@ impl Guard {
             (incumbent.net_per_1k, offered),
         );
     }
+}
+
+/// A quorum of zero is satisfied by no quotes at all, and the median path then
+/// indexes an empty vector — a permanent trap, reachable by one bad `init` or
+/// one promoted policy. A quorum larger than the rule set can never be met, so
+/// the guard would reject for ever. Neither may be installed.
+fn check_quorum(p: &Policy) -> Result<(), GuardError> {
+    if p.min_quorum == 0 || p.min_quorum > p.rules.len() {
+        return Err(GuardError::BadQuorum);
+    }
+    Ok(())
 }
 
 fn sort_i128(env: &Env, v: &Vec<i128>) -> Vec<i128> {

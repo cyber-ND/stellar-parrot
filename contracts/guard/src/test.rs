@@ -296,3 +296,110 @@ fn refusals_accumulate_and_never_disturb_the_incumbent() {
     assert!(client.propose(&candidate(&env, &client, 300)).promoted);
     assert_eq!(client.current().version, 2);
 }
+
+// ---- defects found by an outside audit, reproduced as tests ----
+
+#[test]
+fn quorum_zero_must_not_be_installable() {
+    // With min_quorum = 0 and no surviving quotes, `used < min_quorum` is
+    // false, and the median path then indexes an empty Vec. A single bad init
+    // or one promoted policy would brick the guard permanently.
+    let env = Env::default();
+    let id = env.register(Guard, ());
+    let client = GuardClient::new(&env, &id);
+    let admin = Address::generate(&env);
+
+    let mut rules: Vec<FeedRule> = Vec::new(&env);
+    rules.push_back(FeedRule { feed: Address::generate(&env), max_age: 600, decimals: 14 });
+    let seed = Policy {
+        version: 0, rules, max_divergence_bps: 100, min_quorum: 0, published_at: 0,
+        evidence: BytesN::from_array(&env, &[0u8; 32]), net_per_1k: 100,
+    };
+    assert_eq!(client.try_init(&admin, &seed), Err(Ok(GuardError::BadQuorum)));
+}
+
+#[test]
+fn quorum_zero_cannot_arrive_by_promotion_either() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, _) = setup(&env, 100, 2, 100);
+    let mut bad = client.current();
+    bad.min_quorum = 0;
+    bad.net_per_1k = 10_000;
+    let o = client.try_propose(&bad);
+    assert_eq!(o, Err(Ok(GuardError::BadQuorum)));
+    assert_eq!(client.current().min_quorum, 2);
+}
+
+#[test]
+fn propose_requires_the_admin_signature() {
+    // No test covered authorization at all, so deleting require_auth left the
+    // whole suite green.
+    let env = Env::default();
+    let (client, _) = setup(&env, 100, 2, 100);
+    let mut cand = client.current();
+    cand.net_per_1k = 900;
+    // auths are NOT mocked here
+    assert!(client.try_propose(&cand).is_err());
+}
+
+#[test]
+fn max_age_boundary_is_inclusive_on_both_sides() {
+    // `> max_age` vs `>= max_age` passed the suite unnoticed.
+    let env = Env::default();
+    let (client, _) = setup(&env, 10_000, 1, 100);
+    let now = 1_000_000u64;
+    let mut at: Vec<Quote> = Vec::new(&env);
+    at.push_back(q(0, 11_000_000_000_000, now - 600)); // exactly max_age
+    assert_eq!(client.evaluate(&at, &now).used, 1, "a quote exactly at max_age must survive");
+
+    let mut past: Vec<Quote> = Vec::new(&env);
+    past.push_back(q(0, 11_000_000_000_000, now - 601));
+    assert_eq!(client.evaluate(&past, &now).used, 0, "one second past max_age must not");
+}
+
+#[test]
+fn divergence_boundary_is_inclusive_on_both_sides() {
+    // The parity vectors never produced spread_bps == the band exactly, so an
+    // off-by-one here survived both suites.
+    let env = Env::default();
+    let (client, _) = setup(&env, 100, 2, 100);
+    let now = 1_000_000u64;
+
+    // 10_000 and 10_101 -> median 10_050, spread = 101*10000/10050 = 100 exactly
+    let mut at: Vec<Quote> = Vec::new(&env);
+    at.push_back(q(0, 10_000, now - 60));
+    at.push_back(q(1, 10_101, now - 60));
+    let v = client.evaluate(&at, &now);
+    assert_eq!(v.spread_bps, 100);
+    assert!(v.accepted, "spread exactly at the band must be accepted");
+
+    let mut over: Vec<Quote> = Vec::new(&env);
+    over.push_back(q(0, 10_000, now - 60));
+    over.push_back(q(1, 10_103, now - 60));
+    let w = client.evaluate(&over, &now);
+    assert_eq!(w.spread_bps, 102);
+    assert!(!w.accepted, "one bp over the band must be rejected");
+}
+
+#[test]
+fn the_relative_margin_rate_is_exercised_in_its_reachable_range() {
+    // net_per_1k cannot exceed 1000 by construction, so MAX_REL_MARGIN (which
+    // binds only above 12,500) is unreachable. The 2% rate is what actually
+    // governs, and nothing tested it.
+    assert_eq!(Guard::margin_for(250), 5);    // 2% of 250 = 5, equals the floor
+    assert_eq!(Guard::margin_for(500), 10);
+    assert_eq!(Guard::margin_for(1000), 20);  // the best score the scorer can produce
+    assert_eq!(Guard::margin_for(750), 15);
+}
+
+#[test]
+fn an_empty_rule_set_cannot_be_promoted() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, _) = setup(&env, 100, 2, 100);
+    let mut bad = client.current();
+    bad.rules = Vec::new(&env);
+    bad.net_per_1k = 10_000;
+    assert_eq!(client.try_propose(&bad), Err(Ok(GuardError::NoRules)));
+}

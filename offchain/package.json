@@ -3,11 +3,21 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.12" },
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "backfill": "node src/collect.mjs backfill",
     "poll": "node src/collect.mjs poll",
-    "feeds": "node src/feeds.mjs"
+    "feeds": "node src/feeds.mjs mainnet",
+    "report": "node src/report.mjs",
+    "diagnose": "node src/diagnose.mjs",
+    "divergence": "node src/divergence.mjs",
+    "parity": "node src/parity.mjs",
+    "leakage": "node src/leakage.mjs",
+    "check": "node src/feeds.mjs mainnet && node src/leakage.mjs && node src/parity.mjs"
   },
-  "dependencies": { "@stellar/stellar-sdk": "^17.5.0" }
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.5.0"
+  }
 }

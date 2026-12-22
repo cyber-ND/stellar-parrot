@@ -13,8 +13,9 @@ export function rng(seed) {
   let s = seed >>> 0;
   return () => {
     s ^= s << 13; s >>>= 0;
-    s ^= s >> 17;
-    s ^= s << 5; s >>>= 0;
+    s ^= s >>> 17;              // logical, not arithmetic: a signed >> here
+    s ^= s << 5; s >>>= 0;      // sign-extends and shortens the period
+
     return s / 0x100000000;
   };
 }
@@ -34,7 +35,22 @@ export const FAULT_KINDS = ['freeze', 'jump', 'dropout'];
  * Durations and magnitudes are choices. They are listed here so a reader can
  * disagree with them precisely.
  */
-export function injectFaults(panel, feeds, { rate = 0.03, seed = 1, kinds = FAULT_KINDS } = {}) {
+export function injectFaults(panel, feeds, {
+  rate = 0.03,
+  seed = 1,
+  kinds = FAULT_KINDS,
+  /**
+   * Jump magnitude bounds, in bps. These were hardcoded at 100–1000, and 100
+   * is exactly the divergence band the policies carry — so every injected jump
+   * was guaranteed to sit at or above the detection threshold, and the
+   * simulation could not help but vindicate the guard. They are arguments now
+   * so the result can be tested against the assumption instead of resting on
+   * it. See RESULTS.md for the sensitivity sweep.
+   */
+  magLo = 100,
+  magHi = 1000,
+  freezeLo = 10, freezeHi = 60,
+} = {}) {
   const rand = rng(seed);
   const out = panel.map((r) => ({ bucket: r.bucket, quotes: r.quotes.map((q) => ({ ...q })) }));
   const episodes = [];
@@ -48,36 +64,45 @@ export function injectFaults(panel, feeds, { rate = 0.03, seed = 1, kinds = FAUL
     const feed = feeds[feedIdx];
 
     if (kind === 'freeze') {
-      const ticks = 10 + Math.floor(rand() * 50);          // 10–60 min at 60s ticks
+      const ticks = freezeLo + Math.floor(rand() * (freezeHi - freezeLo));
       const start = out[i].quotes.find((q) => q.feed === feed);
       if (start) {
         const frozenPrice = start.price, frozenTs = start.timestamp;
+        let touched = 0;
         for (let j = i; j < Math.min(i + ticks, out.length); j++) {
           const q = out[j].quotes.find((x) => x.feed === feed);
-          if (q) { q.price = frozenPrice; q.timestamp = frozenTs; q.age = out[j].bucket - frozenTs; }
+          if (q) { q.price = frozenPrice; q.timestamp = frozenTs; q.age = out[j].bucket - frozenTs; touched++; }
         }
-        episodes.push({ kind, feed, from: out[i].bucket, ticks });
+        if (touched) episodes.push({ kind, feed, from: out[i].bucket, ticks, touched });
       }
       i += ticks;
     } else if (kind === 'jump') {
       const ticks = 1 + Math.floor(rand() * 5);
-      const mag = 100 + Math.floor(rand() * 900);           // 1%–10%, in bps
+      const mag = magLo + Math.floor(rand() * Math.max(1, magHi - magLo));
       const up = rand() < 0.5;
+      let touched = 0;
       for (let j = i; j < Math.min(i + ticks, out.length); j++) {
         const q = out[j].quotes.find((x) => x.feed === feed);
         if (q) {
           const delta = (q.price * BigInt(mag)) / 10000n;
           q.price = up ? q.price + delta : q.price - delta;
+          touched++;
         }
       }
-      episodes.push({ kind, feed, from: out[i].bucket, ticks, mag });
+      // Only count an episode that changed something. A feed absent from these
+      // ticks absorbs the episode silently, and counting it overstates how
+      // much fault the run actually contained.
+      if (touched) episodes.push({ kind, feed, from: out[i].bucket, ticks, mag, touched });
       i += ticks;
     } else {
       const ticks = 5 + Math.floor(rand() * 30);
+      let touched = 0;
       for (let j = i; j < Math.min(i + ticks, out.length); j++) {
+        const before = out[j].quotes.length;
         out[j].quotes = out[j].quotes.filter((x) => x.feed !== feed);
+        if (out[j].quotes.length !== before) touched++;
       }
-      episodes.push({ kind, feed, from: out[i].bucket, ticks });
+      if (touched) episodes.push({ kind, feed, from: out[i].bucket, ticks, touched });
       i += ticks;
     }
   }

@@ -41,9 +41,13 @@ const VECTORS = [
   { name: 'negative price excluded',         quotes: [[0, -P, NOW - 60], [1, P, NOW - 60]] },
   { name: 'future timestamp excluded',       quotes: [[0, P, NOW + 60], [1, P, NOW - 60]] },
   { name: 'unknown feed index',              quotes: [[9, P, NOW - 60], [0, P, NOW - 60], [1, P, NOW - 60]] },
-  { name: 'even count, median rounds down',  quotes: [[0, 100n, NOW - 60], [1, 103n, NOW - 60]] },
-  { name: 'spread exactly at the band',      quotes: [[0, 10_000n, NOW - 60], [1, 10_100n, NOW - 60]] },
-  { name: 'spread one bp over the band',     quotes: [[0, 10_000n, NOW - 60], [1, 10_102n, NOW - 60]] },
+  // These two matter: the previous pair produced spread_bps 99 and 101 and
+  // never 100, so flipping `>` to `>=` on either side passed 15/15.
+  { name: 'spread EXACTLY the band (100)',   quotes: [[0, 10_000n, NOW - 60], [1, 10_101n, NOW - 60]] },
+  { name: 'spread one bp over the band',     quotes: [[0, 10_000n, NOW - 60], [1, 10_103n, NOW - 60]] },
+  { name: 'spread one bp under the band',    quotes: [[0, 10_000n, NOW - 60], [1, 10_100n, NOW - 60]] },
+  // and a real median comparison, not one the spread rule rejects first
+  { name: 'even count, median rounds down',  quotes: [[0, 10_000n, NOW - 60], [1, 10_001n, NOW - 60]] },
   { name: 'wild outlier, three feeds',       quotes: [[0, P, NOW - 60], [1, P, NOW - 60], [2, P * 9n, NOW - 60]] },
   { name: 'empty',                           quotes: [] },
   { name: 'all stale',                       quotes: [[0, P, NOW - 5000], [1, P, NOW - 5000]] },
@@ -93,4 +97,29 @@ for (const v of VECTORS) {
   }
 }
 console.log(`\n${pass} agree, ${fail} differ`);
-process.exit(fail ? 1 : 0);
+
+// A parity suite that passes a deliberately broken mirror proves nothing.
+// Flip the band comparison and demand that the vectors notice.
+const brokenEvaluate = (pol, quotes, now) => {
+  const v = evaluate(pol, quotes, now);
+  if (v.reason === 'spread' && v.spread_bps === pol.max_divergence_bps) {
+    return { ...v, accepted: true, reason: 'ok' };
+  }
+  if (v.accepted && v.spread_bps === pol.max_divergence_bps) {
+    return { ...v, accepted: false, price: 0n, reason: 'spread' };
+  }
+  return v;
+};
+let caught = 0;
+for (const v of VECTORS) {
+  const quotes = v.quotes.map(([feed_index, price, timestamp]) => ({ feed_index, price, timestamp }));
+  const good = evaluate(onchain, quotes, NOW);
+  const bad = brokenEvaluate(onchain, quotes, NOW);
+  if (JSON.stringify(good, (k, x) => typeof x === 'bigint' ? x.toString() : x)
+      !== JSON.stringify(bad, (k, x) => typeof x === 'bigint' ? x.toString() : x)) caught++;
+}
+console.log(caught
+  ? `self-check: the vectors DO catch an off-by-one at the band (${caught} vector(s) differ)`
+  : 'self-check: FAILED — the vectors cannot catch a band off-by-one, they are decoration');
+
+process.exit(fail || !caught ? 1 : 0);

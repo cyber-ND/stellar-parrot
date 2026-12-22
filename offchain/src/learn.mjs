@@ -8,9 +8,15 @@
 import { evaluate } from './policy.mjs';
 import { scorePolicy, DEFAULTS } from './score.mjs';
 
+/**
+ * Nearest-rank percentile. `floor(n*q)` returned the maximum for p90 of ten
+ * samples, which inflated every published age percentile and the candidate
+ * thresholds derived from them.
+ */
 function quantile(sorted, q) {
   if (!sorted.length) return 0;
-  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(sorted.length * q)))];
+  const rank = Math.max(1, Math.ceil(sorted.length * q));
+  return sorted[Math.min(sorted.length, rank) - 1];
 }
 
 /**
@@ -72,9 +78,24 @@ function candidates(stats) {
 }
 
 /**
- * Coordinate ascent from the hand-typed policy. Small, deterministic, and easy
- * to audit — the point is that the thresholds are derived, not that the search
- * is clever.
+ * Coordinate ascent, with two rules that exist because of a review finding.
+ *
+ * 1. TIES GO TO THE CENTRE OF THE PLATEAU. Strict improvement alone means a
+ *    parameter the data cannot constrain keeps whatever it started from. This
+ *    fitter started at the hand-typed 100 bps band and reported 100 bps as
+ *    "learned", when bands of 50, 100 and 200 score identically — 14 halts,
+ *    0 wrong, net 955 apiece. The objective is flat there. Reporting the
+ *    initialisation as a result describes the procedure, not the evidence.
+ *
+ *    Taking the tightest tied value instead is no better: on a single-feed
+ *    asset the spread is always zero, so every band ties and "tightest" picks
+ *    0 bps — vacuous on that data and dangerous the moment a second feed
+ *    appears. The median of the tied set is the one choice that commits to
+ *    neither edge of a plateau whose edges carry no information.
+ *
+ * 2. THE FLAT RANGE IS REPORTED. `identified` records, per parameter, every
+ *    candidate value that ties for best. A single number where the range is
+ *    wide is a claim the data does not support, and the caller is told so.
  */
 export function fit(panel, feeds, referenceAt, opts = {}) {
   const stats = measure(panel, feeds);
@@ -88,28 +109,48 @@ export function fit(panel, feeds, referenceAt, opts = {}) {
   };
   let bestNet = scoreOf(best);
   const trail = [{ step: 'start (hand-typed)', net: bestNet }];
+  const identified = {};
+
+  /**
+   * Try every candidate for one parameter. Take the best net; among values
+   * that tie, take the median of the tied set. Returns the full tying set so
+   * the caller can see whether the choice was forced by evidence or merely
+   * permitted by it.
+   */
+  function sweep(name, values, apply) {
+    let topNet = -Infinity;
+    const scored = [];
+    for (const v of values) {
+      const net = scoreOf(apply(best, v));
+      scored.push({ v, net });
+      if (net > topNet) topNet = net;
+    }
+    const tied = scored.filter((x) => x.net === topNet).map((x) => x.v).sort((a, b) => a - b);
+    const pick = tied[Math.floor((tied.length - 1) / 2)];
+    identified[name] = { tied, picked: pick, net: topNet, flat: tied.length > 1 };
+
+    if (topNet > bestNet || (topNet === bestNet && apply(best, pick).changed !== false)) {
+      const next = apply(best, pick);
+      if (scoreOf(next) >= bestNet) {
+        const moved = JSON.stringify(next) !== JSON.stringify(best);
+        best = next; bestNet = topNet;
+        if (moved) trail.push({ step: `${name}=${pick}`, net: topNet, tiedWith: tied.length - 1 });
+        return moved;
+      }
+    }
+    return false;
+  }
 
   let improved = true, pass = 0;
   while (improved && pass < 6) {
     improved = false; pass++;
-
     for (let i = 0; i < feeds.length; i++) {
-      for (const age of cand.perFeed[i]) {
-        const p = { ...best, rules: best.rules.map((r, j) => (j === i ? { max_age: age } : r)) };
-        const net = scoreOf(p);
-        if (net > bestNet) { best = p; bestNet = net; improved = true; trail.push({ step: `${feeds[i]} max_age=${age}s`, net }); }
-      }
+      improved = sweep(`${feeds[i]} max_age`, cand.perFeed[i],
+        (p, v) => ({ ...p, rules: p.rules.map((r, j) => (j === i ? { max_age: v } : r)) })) || improved;
     }
-    for (const d of cand.div) {
-      const p = { ...best, max_divergence_bps: d };
-      const net = scoreOf(p);
-      if (net > bestNet) { best = p; bestNet = net; improved = true; trail.push({ step: `divergence=${d}bps`, net }); }
-    }
-    for (let qm = 1; qm <= feeds.length; qm++) {
-      const p = { ...best, min_quorum: qm };
-      const net = scoreOf(p);
-      if (net > bestNet) { best = p; bestNet = net; improved = true; trail.push({ step: `quorum=${qm}`, net }); }
-    }
+    improved = sweep('divergence', cand.div, (p, v) => ({ ...p, max_divergence_bps: v })) || improved;
+    improved = sweep('quorum', Array.from({ length: feeds.length }, (_, i) => i + 1),
+      (p, v) => ({ ...p, min_quorum: v })) || improved;
   }
-  return { policy: best, net: bestNet, stats, trail, passes: pass };
+  return { policy: best, net: bestNet, stats, trail, passes: pass, identified };
 }

@@ -10,50 +10,68 @@ XLM — 1294 ticks, feeds: redstone, reflector-cex, reflector-dex
 fit 632 ticks · embargo 30 ticks (30min) · score 632 ticks
 
 REAL DATA ONLY (measured)
-  learned on first half: ages=[300,300,300]s div=100bps quorum=1
-  learned, held out          net=  1000  usable=  632 wrong=   0 halt=    0
-  hand-typed v1, held out    net=   987  usable=  628 wrong=   0 halt=    4
-  accept everything, held out net=  1000  usable=  632 wrong=   0 halt=    0
-  learned, IN-SAMPLE         net=  1000  usable=  632 wrong=   0 halt=    0   <- a ceiling, not a result
+  learned on first half: ages=[600,480,480]s div=50bps quorum=1
+    redstone max_age           picked   600  — but 5 values tie: [60, 300, 600, 900, 3600]  NOT IDENTIFIED
+    reflector-cex max_age      picked   480  — but 8 values tie: [240, 300, 360, 480, 600, 720, 900, 3600]  NOT IDENTIFIED
+    reflector-dex max_age      picked   480  — but 8 values tie: [240, 300, 360, 480, 600, 720, 900, 3600]  NOT IDENTIFIED
+    divergence                 picked    50  — but 11 values tie: [23, 25, 29, 35, 46, 50, 69, 100, 115, 200, 500]  NOT IDENTIFIED
+    quorum                     picked     1  — uniquely best
+  learned, held out          net=  1000  usable=  632 wrong=   0 halt=    0  unscorable=0
+  hand-typed v1, held out    net=   987  usable=  628 wrong=   0 halt=    4  unscorable=0
+  accept everything, held out net=  1000  usable=  632 wrong=   0 halt=    0  unscorable=0
+  learned, IN-SAMPLE         net=  1000  usable=  632 wrong=   0 halt=    0  unscorable=0   <- a ceiling, not a result
 
 WITH INJECTED FAULTS (simulated, not measured)
-  13 fault episodes in the scoring half: jump×5 dropout×4 freeze×4
-  learned on faulted first half: ages=[300,300,1620]s div=100bps quorum=1
-  learned, held out          net=   984  usable=  627 wrong=   0 halt=    5
-  hand-typed v1, held out    net=   566  usable=  495 wrong=   0 halt=  137
-  accept everything, held out net=   834  usable=  627 wrong=   5 halt=    0
-  concentration: halts by reason {"spread":5}, worst admitted error 0bps
+  10 fault episodes in the scoring half: jump×5 dropout×1 freeze×4
+  learned on faulted first half: ages=[600,480,1860]s div=99bps quorum=1
+    redstone max_age           picked   600  — but 5 values tie: [60, 300, 600, 900, 3600]  NOT IDENTIFIED
+    reflector-cex max_age      picked   480  — but 8 values tie: [240, 300, 360, 480, 600, 720, 900, 3600]  NOT IDENTIFIED
+    reflector-dex max_age      picked  1860  — but 16 values tie: [240, 300, 360, 480, 600, 720, 900, 1860, 2220, 2790, 3330, 3600, 3720, 4440, 5580, 6660]  NOT IDENTIFIED
+    divergence                 picked    99  — but 9 values tie: [39, 41, 50, 66, 99, 100, 165, 200, 500]  NOT IDENTIFIED
+    quorum                     picked     1  — uniquely best
+  learned, held out          net=   956  usable=  618 wrong=   0 halt=   14  unscorable=0
+  hand-typed v1, held out    net=   525  usable=  482 wrong=   0 halt=  150  unscorable=0
+  accept everything, held out net=   535  usable=  618 wrong=  14 halt=    0  unscorable=0
+  concentration: halts by reason {"spread":14}; error on ACCEPTED prices p99=25bps worst=27bps
 
 PREQUENTIAL (what it would have done, faults on, simulated)
   9 refits, 1 promotions accepted by the margin rule
-  learned, prequential       net=   915  usable=  952 wrong=   0 halt=   42
-  hand-typed, same ticks     net=   658  usable=  824 wrong=   0 halt=  170
-  accept everything, same    net=   789  usable=  984 wrong=  10 halt=    0
-  final live policy: ages=[300,1020,1200]s div=100bps quorum=1
+  learned, prequential       net=   980  usable=  984 wrong=   0 halt=   10
+  hand-typed, same ticks     net=   511  usable=  751 wrong=   0 halt=  243  unscorable=0
+  accept everything, same    net=   789  usable=  984 wrong=  10 halt=    0  unscorable=0
+  final live policy: ages=[600,3240,480]s div=100bps quorum=1
 
 ==============================================================================
 USDC — 1289 ticks, feeds: redstone, reflector-cex
 fit 629 ticks · embargo 30 ticks (30min) · score 630 ticks
 
 REAL DATA ONLY (measured)
-  learned on first half: ages=[300,300]s div=100bps quorum=1
-  learned, held out          net=  1000  usable=  630 wrong=   0 halt=    0
-  hand-typed v1, held out    net=  -959  usable=   13 wrong=   0 halt=  617
-  accept everything, held out net=  1000  usable=  630 wrong=   0 halt=    0
-  learned, IN-SAMPLE         net=  1000  usable=  629 wrong=   0 halt=    0   <- a ceiling, not a result
+  learned on first half: ages=[600,480]s div=25bps quorum=1
+    redstone max_age           picked   600  — but 5 values tie: [60, 300, 600, 900, 3600]  NOT IDENTIFIED
+    reflector-cex max_age      picked   480  — but 8 values tie: [240, 300, 360, 480, 600, 720, 900, 3600]  NOT IDENTIFIED
+    divergence                 picked    25  — but 8 values tie: [0, 1, 10, 25, 50, 100, 200, 500]  NOT IDENTIFIED
+    quorum                     picked     1  — uniquely best
+  learned, held out          net=  1000  usable=  630 wrong=   0 halt=    0  unscorable=0
+  hand-typed v1, held out    net=  -959  usable=   13 wrong=   0 halt=  617  unscorable=0
+  accept everything, held out net=  1000  usable=  630 wrong=   0 halt=    0  unscorable=0
+  learned, IN-SAMPLE         net=  1000  usable=  629 wrong=   0 halt=    0  unscorable=0   <- a ceiling, not a result
 
 WITH INJECTED FAULTS (simulated, not measured)
-  12 fault episodes in the scoring half: jump×5 dropout×4 freeze×3
-  learned on faulted first half: ages=[300,1620]s div=100bps quorum=1
-  learned, held out          net=   640  usable=  564 wrong=   5 halt=   61
-  hand-typed v1, held out    net= -1000  usable=    0 wrong=   0 halt=  630
-  accept everything, held out net=   643  usable=  565 wrong=   5 halt=   60
-  concentration: halts by reason {"quorum":61}, worst admitted error 745bps
+  6 fault episodes in the scoring half: jump×4 freeze×2
+  learned on faulted first half: ages=[600,3600]s div=25bps quorum=1
+    redstone max_age           picked   600  — but 5 values tie: [60, 300, 600, 900, 3600]  NOT IDENTIFIED
+    reflector-cex max_age      picked  3600  — but 8 values tie: [2220, 2790, 3330, 3600, 3720, 4440, 5580, 6660]  NOT IDENTIFIED
+    divergence                 picked    25  — but 8 values tie: [0, 1, 10, 25, 50, 100, 200, 500]  NOT IDENTIFIED
+    quorum                     picked     1  — uniquely best
+  learned, held out          net=   667  usable=  620 wrong=  10 halt=    0  unscorable=0
+  hand-typed v1, held out    net=  -959  usable=   13 wrong=   0 halt=  617  unscorable=0
+  accept everything, held out net=   667  usable=  620 wrong=  10 halt=    0  unscorable=0
+  concentration: halts by reason {}; error on ACCEPTED prices p99=543bps worst=910bps
 
 PREQUENTIAL (what it would have done, faults on, simulated)
-  9 refits, 3 promotions accepted by the margin rule
-  learned, prequential       net=   450  usable=  812 wrong=  10 halt=  167
-  hand-typed, same ticks     net= -1000  usable=    0 wrong=   0 halt=  989
-  accept everything, same    net=   723  usable=  947 wrong=  10 halt=   32
-  final live policy: ages=[300,3480]s div=100bps quorum=1
+  9 refits, 2 promotions accepted by the margin rule
+  learned, prequential       net=   515  usable=  768 wrong=   2 halt=  219
+  hand-typed, same ticks     net=  -994  usable=    3 wrong=   0 halt=  986  unscorable=0
+  accept everything, same    net=   691  usable=  931 wrong=  10 halt=   48  unscorable=0
+  final live policy: ages=[600,3780]s div=25bps quorum=1
 

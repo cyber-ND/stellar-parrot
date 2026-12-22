@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { loadRows, buildPanel, usableAssets, defaultSource } from './dataset.mjs';
 import { buildReference, scorePolicy, acceptEverything, handTyped, DEFAULTS } from './score.mjs';
 import { injectFaults } from './faults.mjs';
-import { evaluate } from './policy.mjs';
+import { evaluate, marginFor } from './policy.mjs';
 import { fit } from './learn.mjs';
 
 const FIT_SEED = 11, SCORE_SEED = 97;   // faults fitted on are never the faults scored on
@@ -21,16 +21,35 @@ function pol(p) {
   return `ages=[${p.rules.map((r) => r.max_age).join(',')}]s div=${p.max_divergence_bps}bps quorum=${p.min_quorum}`;
 }
 function line(label, s) {
-  return `${label.padEnd(26)} net=${String(s.net).padStart(6)}  usable=${String(s.usable).padStart(5)} wrong=${String(s.wrong).padStart(4)} halt=${String(s.halt).padStart(5)}`;
+  const unscorable = s.unscorable === undefined ? '' : `  unscorable=${s.unscorable}`;
+  return `${label.padEnd(26)} net=${String(s.net).padStart(6)}  usable=${String(s.usable).padStart(5)} wrong=${String(s.wrong).padStart(4)} halt=${String(s.halt).padStart(5)}${unscorable}`;
+}
+
+/** Which parameters the data actually pins down, and which it merely permits. */
+function identifiability(fitted) {
+  const out = [];
+  for (const [k, v] of Object.entries(fitted.identified ?? {})) {
+    out.push(`    ${k.padEnd(26)} picked ${String(v.picked).padStart(5)}` +
+      (v.flat ? `  — but ${v.tied.length} values tie: [${v.tied.join(', ')}]  NOT IDENTIFIED` : '  — uniquely best'));
+  }
+  return out.join('\n');
 }
 
 function concentration(detail) {
-  const byReason = {}, byErr = [];
+  const byReason = {}, admitted = [];
   for (const d of detail) {
     if (d.outcome === 'halt') byReason[d.reason] = (byReason[d.reason] ?? 0) + 1;
-    if (d.outcome === 'wrong') byErr.push(d.errBps);
+    // Every ACCEPTED tick, not only the ones already judged wrong. Taking the
+    // max over wrong-only ticks printed 0 whenever nothing was wrong, which
+    // reads as "every served price was exact" and is not what was measured.
+    if (d.outcome === 'wrong' || d.outcome === 'usable') admitted.push(d.errBps);
   }
-  return { byReason, worstErr: byErr.length ? Math.max(...byErr) : 0 };
+  admitted.sort((a, b) => a - b);
+  return {
+    byReason,
+    worstAdmitted: admitted.length ? admitted[admitted.length - 1] : null,
+    p99Admitted: admitted.length ? admitted[Math.max(0, Math.ceil(admitted.length * 0.99) - 1)] : null,
+  };
 }
 
 const SOURCE = process.argv[2] ?? defaultSource();
@@ -67,6 +86,7 @@ for (const { asset } of assets) {
   console.log('REAL DATA ONLY (measured)');
   const fitReal = fit(first, feeds, refAt);
   console.log(`  learned on first half: ${pol(fitReal.policy)}`);
+  console.log(identifiability(fitReal));
   console.log('  ' + line('learned, held out', scorePolicy(fitReal.policy, second, refAt, evaluate)));
   console.log('  ' + line('hand-typed v1, held out', scorePolicy(handTyped(feeds.length), second, refAt, evaluate)));
   console.log('  ' + line('accept everything, held out', scorePolicy(acceptEverything(feeds.length), second, refAt, evaluate)));
@@ -83,6 +103,7 @@ for (const { asset } of assets) {
 
   const fitFault = fit(fitPanel, feeds, refAt);
   console.log(`  learned on faulted first half: ${pol(fitFault.policy)}`);
+  console.log(identifiability(fitFault));
   const sLearned = scorePolicy(fitFault.policy, scored.panel, refAt, evaluate);
   const sHand = scorePolicy(handTyped(feeds.length), scored.panel, refAt, evaluate);
   const sAll = scorePolicy(acceptEverything(feeds.length), scored.panel, refAt, evaluate);
@@ -91,7 +112,8 @@ for (const { asset } of assets) {
   console.log('  ' + line('accept everything, held out', sAll));
 
   const c = concentration(sLearned.detail);
-  console.log(`  concentration: halts by reason ${JSON.stringify(c.byReason)}, worst admitted error ${c.worstErr}bps`);
+  console.log(`  concentration: halts by reason ${JSON.stringify(c.byReason)}; ` +
+    `error on ACCEPTED prices p99=${c.p99Admitted}bps worst=${c.worstAdmitted}bps`);
 
   // ---------- prequential ----------
   console.log('\nPREQUENTIAL (what it would have done, faults on, simulated)');
@@ -111,9 +133,12 @@ for (const { asset } of assets) {
     const history = faulted.slice(0, Math.max(1, start - Math.ceil(DEFAULTS.windowSec / 60)));
     const cand = fit(history, feeds, refAt);
     refits++;
+    // Use the contract's own rule, imported — not a second copy of it. The
+    // duplicate here omitted the non-positive branch, so a candidate scoring
+    // <= 0 would have been promoted off-chain and refused on chain.
     const liveNet = scorePolicy(live, history, refAt, evaluate).net;
-    const margin = Math.max(5, Math.min(250, Math.round(liveNet * 0.02)));
-    if (cand.net >= liveNet + margin) { live = cand.policy; promotions++; }
+    const needed = liveNet + Number(marginFor(liveNet));
+    if (cand.net > 0 && cand.net >= needed) { live = cand.policy; promotions++; }
   }
   const ticks = u + w + h;
   const preqNet = ticks ? Math.round(((u - DEFAULTS.K * w - DEFAULTS.H * h) * 1000) / ticks) : 0;

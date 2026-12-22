@@ -163,7 +163,7 @@ export function usableAssets(rows, minFeeds = 2) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { rows, dropped, dupes } = loadRows();
+  const { rows, dropped, dupes } = loadRows(process.argv[2] ?? defaultSource());
   console.log(`loaded ${rows.length} rows (dropped ${dropped} self-quotes, ${dupes} duplicates)\n`);
   const all = new Map();
   for (const r of rows) {
