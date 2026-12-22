@@ -98,6 +98,16 @@ Measured divergence, re-runnable with `npm run divergence`:
 
 Results, baselines beside every figure, in [RESULTS.md](RESULTS.md).
 
+## The front page
+
+`cd offchain && npm run site` → <http://localhost:8411>
+
+It reads the deployed contract **live from testnet RPC in your browser** — no
+backend, no key, no cached numbers — and draws the prequential curve with both
+baselines on the same axes. Under the curve it shows the fault-sensitivity
+table and the identifiability table, because a curve without the conditions it
+depends on is just a line going up.
+
 ## How to run it
 
 ```bash
@@ -108,7 +118,17 @@ npm run divergence   # the table above, from the committed snapshot
 npm run report       # held-out, prequential, every baseline
 npm run leakage      # proves train/test separation, and catches its own cheaters
 npm run parity       # 16 vectors through the LIVE contract and the JS mirror
+npm run test         # 16 unit tests over the code that produces the numbers
+npm run mutants      # breaks the pipeline 10 ways, demands the tests notice
 npm run publish      # dry run: what would be proposed, and the order check
+npm run curve        # regenerate docs/curve.json
+npm run site         # serve the front page
+```
+
+`npm run check` runs the tests, the mutants, the leakage proof, the live feed
+registry and parity against the deployed contract in one go.
+
+```bash
 ```
 
 `npm run report` reproduces [`docs/report-output.txt`](docs/report-output.txt)

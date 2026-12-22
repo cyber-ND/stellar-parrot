@@ -1,0 +1,303 @@
+{
+  "generated": "2026-12-22T06:55:19.694Z",
+  "asset": "XLM",
+  "feeds": [
+    "redstone",
+    "reflector-cex",
+    "reflector-dex"
+  ],
+  "note": "The curve is simulated: faults are injected. On unfaulted mainnet data every policy ties at 1000.",
+  "points": [
+    {
+      "tick": 300,
+      "learned": 40,
+      "handTyped": 40,
+      "acceptEverything": 1000,
+      "policy": {
+        "ages": [
+          300,
+          300,
+          300
+        ],
+        "div": 100,
+        "quorum": 2
+      }
+    },
+    {
+      "tick": 400,
+      "learned": 440,
+      "handTyped": 440,
+      "acceptEverything": 160,
+      "policy": {
+        "ages": [
+          600,
+          480,
+          480
+        ],
+        "div": 100,
+        "quorum": 1
+      }
+    },
+    {
+      "tick": 500,
+      "learned": 613,
+      "handTyped": 367,
+      "acceptEverything": 300,
+      "policy": {
+        "ages": [
+          600,
+          480,
+          480
+        ],
+        "div": 100,
+        "quorum": 1
+      }
+    },
+    {
+      "tick": 600,
+      "learned": 710,
+      "handTyped": 425,
+      "acceptEverything": 475,
+      "policy": {
+        "ages": [
+          600,
+          480,
+          480
+        ],
+        "div": 100,
+        "quorum": 1
+      }
+    },
+    {
+      "tick": 700,
+      "learned": 768,
+      "handTyped": 516,
+      "acceptEverything": 580,
+      "policy": {
+        "ages": [
+          600,
+          480,
+          480
+        ],
+        "div": 100,
+        "quorum": 1
+      }
+    },
+    {
+      "tick": 800,
+      "learned": 807,
+      "handTyped": 583,
+      "acceptEverything": 650,
+      "policy": {
+        "ages": [
+          600,
+          480,
+          480
+        ],
+        "div": 100,
+        "quorum": 1
+      }
+    },
+    {
+      "tick": 900,
+      "learned": 834,
+      "handTyped": 643,
+      "acceptEverything": 700,
+      "policy": {
+        "ages": [
+          600,
+          480,
+          480
+        ],
+        "div": 100,
+        "quorum": 1
+      }
+    },
+    {
+      "tick": 1000,
+      "learned": 855,
+      "handTyped": 615,
+      "acceptEverything": 738,
+      "policy": {
+        "ages": [
+          600,
+          480,
+          480
+        ],
+        "div": 100,
+        "quorum": 1
+      }
+    },
+    {
+      "tick": 1100,
+      "learned": 871,
+      "handTyped": 556,
+      "acceptEverything": 767,
+      "policy": {
+        "ages": [
+          600,
+          480,
+          480
+        ],
+        "div": 100,
+        "quorum": 1
+      }
+    },
+    {
+      "tick": 1200,
+      "learned": 884,
+      "handTyped": 464,
+      "acceptEverything": 790,
+      "policy": {
+        "ages": [
+          600,
+          480,
+          480
+        ],
+        "div": 100,
+        "quorum": 1
+      }
+    },
+    {
+      "tick": 1294,
+      "learned": 894,
+      "handTyped": 468,
+      "acceptEverything": 808,
+      "policy": {
+        "ages": [
+          600,
+          480,
+          480
+        ],
+        "div": 100,
+        "quorum": 1
+      }
+    }
+  ],
+  "promotions": [
+    {
+      "tick": 300,
+      "from": 622,
+      "to": 957,
+      "needed": 634
+    }
+  ],
+  "sensitivity": [
+    {
+      "lo": 51,
+      "hi": 80,
+      "wins": 0,
+      "of": 20,
+      "medianDiff": 0
+    },
+    {
+      "lo": 60,
+      "hi": 100,
+      "wins": 1,
+      "of": 20,
+      "medianDiff": 0
+    },
+    {
+      "lo": 100,
+      "hi": 200,
+      "wins": 18,
+      "of": 20,
+      "medianDiff": 154
+    },
+    {
+      "lo": 100,
+      "hi": 1000,
+      "wins": 18,
+      "of": 20,
+      "medianDiff": 154
+    },
+    {
+      "lo": 300,
+      "hi": 1000,
+      "wins": 18,
+      "of": 20,
+      "medianDiff": 154
+    }
+  ],
+  "identified": {
+    "redstone max_age": {
+      "tied": [
+        60,
+        300,
+        600,
+        900,
+        3600
+      ],
+      "picked": 600,
+      "net": 1000,
+      "flat": true
+    },
+    "reflector-cex max_age": {
+      "tied": [
+        240,
+        300,
+        360,
+        480,
+        600,
+        720,
+        900,
+        3600
+      ],
+      "picked": 480,
+      "net": 1000,
+      "flat": true
+    },
+    "reflector-dex max_age": {
+      "tied": [
+        240,
+        300,
+        360,
+        480,
+        600,
+        720,
+        900,
+        1860,
+        2220,
+        2790,
+        3330,
+        3600,
+        3720,
+        4440,
+        5580,
+        6660
+      ],
+      "picked": 1860,
+      "net": 1000,
+      "flat": true
+    },
+    "divergence": {
+      "tied": [
+        39,
+        41,
+        50,
+        66,
+        99,
+        100,
+        165,
+        200,
+        500
+      ],
+      "picked": 99,
+      "net": 1000,
+      "flat": true
+    },
+    "quorum": {
+      "tied": [
+        1
+      ],
+      "picked": 1,
+      "net": 1000,
+      "flat": false
+    }
+  },
+  "realData": {
+    "learned": 1000,
+    "handTyped": 987,
+    "acceptEverything": 1000
+  }
+}

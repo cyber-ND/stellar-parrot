@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stellar Parrot — an oracle guard that measures its own thresholds</title>
+<style>
+  :root{
+    --bg:#0c0f14; --panel:#131822; --line:#1f2733; --ink:#e6edf6; --dim:#8b97a8;
+    --accent:#4ea1ff; --good:#3fbf7f; --warn:#e8b23a; --bad:#e8604c; --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+  .wrap{max-width:1040px;margin:0 auto;padding:48px 24px 80px}
+  h1{font-size:34px;line-height:1.2;margin:0 0 8px;letter-spacing:-.5px}
+  h2{font-size:19px;margin:44px 0 14px;letter-spacing:-.2px}
+  .sub{color:var(--dim);font-size:17px;margin:0 0 28px;max-width:62ch}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px 22px;margin:16px 0}
+  .mono{font-family:var(--mono);font-size:13px}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line)}
+  th{color:var(--dim);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.6px}
+  td.num{text-align:right;font-family:var(--mono)}
+  .tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;
+       font-weight:700;letter-spacing:.4px;text-transform:uppercase}
+  .tag.live{background:rgba(63,191,127,.14);color:var(--good)}
+  .tag.sim{background:rgba(232,178,58,.14);color:var(--warn)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .stat .k{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.6px}
+  .stat .v{font-family:var(--mono);font-size:21px;margin-top:4px}
+  .bad{color:var(--bad)} .good{color:var(--good)} .warn{color:var(--warn)} .dim{color:var(--dim)}
+  a{color:var(--accent)}
+  .legend{display:flex;gap:20px;flex-wrap:wrap;font-size:13px;color:var(--dim);margin-top:10px}
+  .sw{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+  blockquote{margin:0;padding:14px 18px;border-left:3px solid var(--bad);
+             background:rgba(232,96,76,.07);border-radius:0 8px 8px 0}
+  code{font-family:var(--mono);font-size:12.5px;background:#0a0d12;padding:1px 5px;border-radius:4px}
+  footer{margin-top:56px;color:var(--dim);font-size:13px;border-top:1px solid var(--line);padding-top:20px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>Stellar Parrot</h1>
+  <p class="sub">An oracle price guard on Soroban that derives its staleness
+  tolerances and divergence band from how the feeds actually behave — and a
+  contract that refuses to adopt a new policy unless the evidence clears a
+  margin.</p>
+
+  <h2>The live contract <span class="tag live">read from testnet now</span></h2>
+  <div class="panel">
+    <div class="mono dim" id="cid">reading the chain…</div>
+    <div class="grid" style="margin-top:14px" id="chain"></div>
+    <div id="rules" style="margin-top:14px"></div>
+  </div>
+
+  <h2>What it would have done, refitting as data arrived <span class="tag sim">simulated faults</span></h2>
+  <div class="panel">
+    <svg id="chart" viewBox="0 0 900 320" style="width:100%;height:auto"></svg>
+    <div class="legend">
+      <span><i class="sw" style="background:#4ea1ff"></i>learned (refits)</span>
+      <span><i class="sw" style="background:#8b97a8"></i>hand-typed 300s/100bps</span>
+      <span><i class="sw" style="background:#e8b23a"></i>accept everything</span>
+      <span><i class="sw" style="background:#3fbf7f"></i>promotion accepted on the contract's margin rule</span>
+    </div>
+    <p class="dim" style="font-size:13.5px;margin-bottom:0">Cumulative net score per
+    1,000 ticks, scored only on ticks the policy had never seen. Serving a price
+    more than 50 bps from the reference costs 20× a refusal to serve. Accept-everything
+    starts perfect and decays as faults arrive; the learned policy and the hand-typed
+    one begin identical, because the learner starts from the hand-typed guess.
+    The promotion decision itself uses an in-sample score — the margin is the only
+    guard against that optimism, and the on-chain brake has the same shape.</p>
+  </div>
+
+  <h2>Read this before believing the curve</h2>
+
+  <blockquote>
+    <strong>On real mainnet data this guard is unnecessary.</strong>
+    Over 21 hours no feed was ever materially wrong, so accepting everything
+    blindly scores a perfect <span class="mono" id="realAccept">—</span>, the same
+    as the learned policy. Every figure where the guard wins comes from
+    injected faults.
+  </blockquote>
+
+  <p>And the simulated win depends on how large you think a bad quote is. The
+  fault model's jump floor was originally 100 bps — <em>exactly</em> the band
+  being enforced, so every injected fault was guaranteed detectable. Across 20
+  fresh seeds, with that floor moved:</p>
+
+  <div class="panel" style="padding-top:8px">
+    <table id="sens">
+      <tr><th>injected jump</th><th style="text-align:right">learned beats accept-everything</th><th style="text-align:right">median margin</th></tr>
+    </table>
+    <p class="dim" style="font-size:13.5px;margin-bottom:0">51–80 bps is still 2–3×
+    the measured p99 divergence of 25 bps. The reason is structural: with two
+    feeds the served price is their median, so one feed wrong by <em>m</em> moves
+    the output by <em>m</em>/2 — a 50 bps tolerance only registers harm at 100 bps,
+    the same number the band screens at. <strong>The median is already a guard.</strong></p>
+  </div>
+
+  <h2>Only the quorum is identified</h2>
+  <div class="panel" style="padding-top:8px">
+    <table id="ident">
+      <tr><th>parameter</th><th style="text-align:right">picked</th><th style="text-align:right">values that score identically</th></tr>
+    </table>
+    <p class="dim" style="font-size:13.5px;margin-bottom:0">Every threshold but the
+    quorum sits on a plateau. An earlier version reported the band as learned
+    when it was the hand-typed seed the fitter never moved off.</p>
+  </div>
+
+  <footer>
+    <strong>Verify it yourself.</strong>
+    <code>cargo test</code> · <code>npm run check</code> (tests, mutants,
+    leakage, live feed registry, parity against the deployed contract) ·
+    <code>npm run report</code> reproduces the committed output byte for byte.
+    <br><br>
+    <a href="https://github.com/cyber-ND/stellar-parrot">github.com/cyber-ND/stellar-parrot</a>
+    — MIT. Built for Stellar Hacks: Full Orbit.
+  </footer>
+</div>
+
+<script type="module">
+// The published bundle is UMD and attaches to window; it is not an ES module,
+// so `import * as S` yields an empty namespace and every call fails.
+const S = await new Promise((resolve, reject) => {
+  const tag = document.createElement('script');
+  tag.src = 'https://cdn.jsdelivr.net/npm/@stellar/stellar-sdk@14.2.0/dist/stellar-sdk.min.js';
+  tag.onload = () => resolve(window.StellarSdk);
+  tag.onerror = () => reject(new Error('could not load the Stellar SDK from jsDelivr'));
+  document.head.appendChild(tag);
+});
+
+const RPC = 'https://soroban-testnet.stellar.org';
+const CONTRACT = 'CBRFLFXEXAUXL4SEUU7DD2C3PLBEAHV6JTEYRTGV3H4XRL2DKVKCVSCV';
+const EXPLORER = 'https://stellar.expert/explorer/testnet/contract/' + CONTRACT;
+
+const el = (id) => document.getElementById(id);
+const stat = (k, v, cls = '') => `<div class="stat"><div class="k">${k}</div><div class="v ${cls}">${v}</div></div>`;
+
+/* ---------- read the chain, with no key and no account ---------- */
+async function readChain() {
+  const server = new S.rpc.Server(RPC);
+  const kp = S.Keypair.random();                       // never funded, never signs
+  const src = new S.Account(kp.publicKey(), '0');
+
+  const call = async (fn) => {
+    const tx = new S.TransactionBuilder(src, { fee: '100', networkPassphrase: S.Networks.TESTNET })
+      .addOperation(new S.Contract(CONTRACT).call(fn))
+      .setTimeout(30).build();
+    const sim = await server.simulateTransaction(tx);
+    if (S.rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
+    return S.scValToNative(sim.result.retval);
+  };
+
+  const [policy, refusals] = await Promise.all([call('current'), call('refusals')]);
+  return { policy, refusals };
+}
+
+readChain().then(({ policy, refusals }) => {
+  el('cid').innerHTML = `contract <a href="${EXPLORER}">${CONTRACT}</a>`;
+  el('chain').innerHTML =
+    stat('live policy', 'v' + policy.version, 'good') +
+    stat('its measured score', policy.net_per_1k + ' /1k') +
+    stat('candidates refused', refusals, refusals > 0 ? 'warn' : '') +
+    stat('divergence band', policy.max_divergence_bps + ' bps') +
+    stat('quorum', policy.min_quorum);
+
+  el('rules').innerHTML = '<table><tr><th>feed</th><th style="text-align:right">max age</th></tr>' +
+    policy.rules.map((r) => `<tr><td class="mono" style="font-size:11.5px">${r.feed}</td>` +
+      `<td class="num">${r.max_age}s</td></tr>`).join('') + '</table>';
+}).catch((e) => {
+  el('cid').innerHTML = `<span class="bad">could not reach testnet RPC (${e.message}).</span> ` +
+    `The contract is still there: <a href="${EXPLORER}">view it on stellar.expert</a>.`;
+});
+
+/* ---------- the curve, and the weaknesses under it ---------- */
+const d = await (await fetch('curve.json')).json();
+
+el('realAccept').textContent = d.realData.acceptEverything;
+
+el('sens').innerHTML += d.sensitivity.map((s) => {
+  const dead = s.wins <= 1;
+  return `<tr><td class="mono">${s.lo}–${s.hi} bps</td>` +
+    `<td class="num ${dead ? 'bad' : 'good'}"><strong>${s.wins} / ${s.of}</strong></td>` +
+    `<td class="num ${dead ? 'bad' : ''}">${s.medianDiff > 0 ? '+' : ''}${s.medianDiff}</td></tr>`;
+}).join('');
+
+el('ident').innerHTML += Object.entries(d.identified).map(([k, v]) =>
+  `<tr><td>${k}</td><td class="num">${v.picked}</td>` +
+  (v.flat
+    ? `<td class="num warn">${v.tied.length} tie — NOT IDENTIFIED</td>`
+    : `<td class="num good">uniquely best</td>`) + '</tr>').join('');
+
+/* ---------- chart ---------- */
+(function chart() {
+  const W = 900, H = 320, L = 52, R = 16, T = 16, B = 34;
+  const xs = d.points.map((p) => p.tick);
+  const all = d.points.flatMap((p) => [p.learned, p.handTyped, p.acceptEverything]);
+  const lo = Math.min(...all, 0), hi = Math.max(...all, 1000);
+  const X = (t) => L + ((t - xs[0]) / (xs[xs.length - 1] - xs[0])) * (W - L - R);
+  const Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const path = (key) => d.points.map((p, i) => (i ? 'L' : 'M') + X(p.tick).toFixed(1) + ' ' + Y(p[key]).toFixed(1)).join(' ');
+
+  const grid = [0, 250, 500, 750, 1000].filter((v) => v >= lo && v <= hi).map((v) =>
+    `<line x1="${L}" y1="${Y(v)}" x2="${W - R}" y2="${Y(v)}" stroke="#1f2733"/>` +
+    `<text x="${L - 8}" y="${Y(v) + 4}" fill="#8b97a8" font-size="11" text-anchor="end" font-family="ui-monospace,monospace">${v}</text>`).join('');
+
+  const marks = d.promotions.map((p) =>
+    `<line x1="${X(p.tick)}" y1="${T}" x2="${X(p.tick)}" y2="${H - B}" stroke="#3fbf7f" stroke-dasharray="3 3" opacity=".65"/>` +
+    `<circle cx="${X(p.tick)}" cy="${Y(d.points.find((q) => q.tick === p.tick)?.learned ?? 0)}" r="4" fill="#3fbf7f"/>` +
+    `<text x="${X(p.tick) + 7}" y="${T + 28}" fill="#3fbf7f" font-size="11" font-family="ui-monospace,monospace">policy promoted — margin cleared</text>`).join('');
+
+  el('chart').innerHTML = grid + marks +
+    `<path d="${path('acceptEverything')}" fill="none" stroke="#e8b23a" stroke-width="2"/>` +
+    `<path d="${path('handTyped')}" fill="none" stroke="#8b97a8" stroke-width="2"/>` +
+    `<path d="${path('learned')}" fill="none" stroke="#4ea1ff" stroke-width="2.5"/>` +
+    `<text x="${L}" y="${H - 10}" fill="#8b97a8" font-size="11" font-family="ui-monospace,monospace">tick ${xs[0]}</text>` +
+    `<text x="${W - R}" y="${H - 10}" fill="#8b97a8" font-size="11" text-anchor="end" font-family="ui-monospace,monospace">tick ${xs[xs.length - 1]}</text>`;
+})();
+</script>
+</body>
+</html>
