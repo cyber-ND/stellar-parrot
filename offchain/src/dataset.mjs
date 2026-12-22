@@ -11,6 +11,17 @@ import { FEEDS } from './feeds.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DATA_FILE = join(HERE, '..', '..', 'data', 'observations.jsonl');
+/**
+ * Published figures are computed from a frozen snapshot, not the live log the
+ * collector is still appending to. Otherwise a number cannot be reproduced the
+ * day after it is written.
+ */
+export const SNAPSHOT_FILE = join(HERE, '..', '..', 'data', 'snapshot.jsonl');
+
+/** Snapshot if it exists, live log otherwise. */
+export function defaultSource() {
+  return existsSync(SNAPSHOT_FILE) ? SNAPSHOT_FILE : DATA_FILE;
+}
 
 /**
  * A feed quoting its own base asset is the constant 1.0, not a price.

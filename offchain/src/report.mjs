@@ -7,7 +7,9 @@
 //
 // Baselines sit beside every figure, including when they win.
 
-import { loadRows, buildPanel, usableAssets } from './dataset.mjs';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { loadRows, buildPanel, usableAssets, defaultSource } from './dataset.mjs';
 import { buildReference, scorePolicy, acceptEverything, handTyped, DEFAULTS } from './score.mjs';
 import { injectFaults } from './faults.mjs';
 import { evaluate } from './policy.mjs';
@@ -31,10 +33,18 @@ function concentration(detail) {
   return { byReason, worstErr: byErr.length ? Math.max(...byErr) : 0 };
 }
 
-const { rows } = loadRows();
+const SOURCE = process.argv[2] ?? defaultSource();
+const raw = readFileSync(SOURCE);
+const fingerprint = createHash('sha256').update(raw).digest('hex').slice(0, 16);
+const lineCount = raw.toString().split('\n').filter(Boolean).length;
+
+const { rows } = loadRows(SOURCE);
 const assets = usableAssets(rows);
 
 console.log('STELLAR PARROT — measurement');
+console.log(`dataset: ${SOURCE.split('/').pop()} — ${lineCount} rows, sha256:${fingerprint}`);
+console.log('  (snapshot.jsonl is frozen and committed, so these figures reproduce exactly;');
+console.log('   pass a path to score a different file, e.g. the live observations log)');
 console.log(`tolerance ${DEFAULTS.tolBps}bps · wrong costs ${DEFAULTS.K}× a halt · reference ±${DEFAULTS.windowSec / 60}min`);
 console.log(`fault seeds: fit=${FIT_SEED} score=${SCORE_SEED} (different, deliberately)\n`);
 

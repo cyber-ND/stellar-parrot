@@ -1,0 +1,59 @@
+STELLAR PARROT — measurement
+dataset: snapshot.jsonl — 1831 rows, sha256:56c4e3b63bd3e1a5
+  (snapshot.jsonl is frozen and committed, so these figures reproduce exactly;
+   pass a path to score a different file, e.g. the live observations log)
+tolerance 50bps · wrong costs 20× a halt · reference ±15min
+fault seeds: fit=11 score=97 (different, deliberately)
+
+==============================================================================
+XLM — 1294 ticks, feeds: redstone, reflector-cex, reflector-dex
+fit 632 ticks · embargo 30 ticks (30min) · score 632 ticks
+
+REAL DATA ONLY (measured)
+  learned on first half: ages=[300,300,300]s div=100bps quorum=1
+  learned, held out          net=  1000  usable=  632 wrong=   0 halt=    0
+  hand-typed v1, held out    net=   987  usable=  628 wrong=   0 halt=    4
+  accept everything, held out net=  1000  usable=  632 wrong=   0 halt=    0
+  learned, IN-SAMPLE         net=  1000  usable=  632 wrong=   0 halt=    0   <- a ceiling, not a result
+
+WITH INJECTED FAULTS (simulated, not measured)
+  13 fault episodes in the scoring half: jump×5 dropout×4 freeze×4
+  learned on faulted first half: ages=[300,300,1620]s div=100bps quorum=1
+  learned, held out          net=   984  usable=  627 wrong=   0 halt=    5
+  hand-typed v1, held out    net=   566  usable=  495 wrong=   0 halt=  137
+  accept everything, held out net=   834  usable=  627 wrong=   5 halt=    0
+  concentration: halts by reason {"spread":5}, worst admitted error 0bps
+
+PREQUENTIAL (what it would have done, faults on, simulated)
+  9 refits, 1 promotions accepted by the margin rule
+  learned, prequential       net=   915  usable=  952 wrong=   0 halt=   42
+  hand-typed, same ticks     net=   658  usable=  824 wrong=   0 halt=  170
+  accept everything, same    net=   789  usable=  984 wrong=  10 halt=    0
+  final live policy: ages=[300,1020,1200]s div=100bps quorum=1
+
+==============================================================================
+USDC — 1289 ticks, feeds: redstone, reflector-cex
+fit 629 ticks · embargo 30 ticks (30min) · score 630 ticks
+
+REAL DATA ONLY (measured)
+  learned on first half: ages=[300,300]s div=100bps quorum=1
+  learned, held out          net=  1000  usable=  630 wrong=   0 halt=    0
+  hand-typed v1, held out    net=  -959  usable=   13 wrong=   0 halt=  617
+  accept everything, held out net=  1000  usable=  630 wrong=   0 halt=    0
+  learned, IN-SAMPLE         net=  1000  usable=  629 wrong=   0 halt=    0   <- a ceiling, not a result
+
+WITH INJECTED FAULTS (simulated, not measured)
+  12 fault episodes in the scoring half: jump×5 dropout×4 freeze×3
+  learned on faulted first half: ages=[300,1620]s div=100bps quorum=1
+  learned, held out          net=   640  usable=  564 wrong=   5 halt=   61
+  hand-typed v1, held out    net= -1000  usable=    0 wrong=   0 halt=  630
+  accept everything, held out net=   643  usable=  565 wrong=   5 halt=   60
+  concentration: halts by reason {"quorum":61}, worst admitted error 745bps
+
+PREQUENTIAL (what it would have done, faults on, simulated)
+  9 refits, 3 promotions accepted by the margin rule
+  learned, prequential       net=   450  usable=  812 wrong=  10 halt=  167
+  hand-typed, same ticks     net= -1000  usable=    0 wrong=   0 halt=  989
+  accept everything, same    net=   723  usable=  947 wrong=  10 halt=   32
+  final live policy: ages=[300,3480]s div=100bps quorum=1
+

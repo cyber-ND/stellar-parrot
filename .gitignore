@@ -4,6 +4,7 @@ node_modules/
 .env.*
 !.env.example
 data/*.jsonl
+!data/snapshot.jsonl
 data/*.json
 !data/.gitkeep
 test_snapshots/

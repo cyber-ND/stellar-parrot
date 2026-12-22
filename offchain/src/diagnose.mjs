@@ -1,9 +1,9 @@
 // Is there anything here to learn from? Run before trusting any fitted policy.
-import { loadRows, buildPanel, usableAssets } from './dataset.mjs';
+import { loadRows, buildPanel, usableAssets, defaultSource } from './dataset.mjs';
 import { buildReference, scorePolicy, acceptEverything, handTyped, errBps, DEFAULTS } from './score.mjs';
 import { evaluate } from './policy.mjs';
 
-const { rows } = loadRows();
+const { rows } = loadRows(process.argv[2] ?? defaultSource());
 console.log(`tolerance ${DEFAULTS.tolBps} bps · wrong costs ${DEFAULTS.K}× a halt · reference window ±${DEFAULTS.windowSec / 60} min\n`);
 
 for (const { asset } of usableAssets(rows)) {
