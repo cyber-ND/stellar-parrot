@@ -68,6 +68,24 @@ export function buildIndependentReference(asset) {
   };
 }
 
+/**
+ * THE held-out split. Exported so the pipeline and the leakage proof use the
+ * same code: the proof used to recompute its own embargo and verify an
+ * arithmetic identity, so setting the pipeline's embargo to zero left every
+ * checker green while the report printed "embargo 0 ticks".
+ */
+export function heldOutSplit(panel, opts = {}) {
+  const { windowSec } = { ...DEFAULTS, ...opts };
+  const tickSec = panel.length > 1 ? panel[1].bucket - panel[0].bucket : 60;
+  const embargo = Math.ceil(windowSec / tickSec);
+  const half = Math.floor(panel.length / 2);
+  return {
+    embargo, tickSec,
+    first: panel.slice(0, Math.max(1, half - embargo)),
+    second: panel.slice(half + embargo),
+  };
+}
+
 export function buildReference(rows, asset, opts = {}) {
   const { windowSec, minRefObs } = { ...DEFAULTS, ...opts };
   const pubs = rows

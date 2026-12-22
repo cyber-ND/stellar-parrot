@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { loadRows, buildPanel, usableAssets, defaultSource } from './dataset.mjs';
-import { buildReference, scorePolicy, acceptEverything, handTyped, DEFAULTS } from './score.mjs';
+import { buildReference, scorePolicy, acceptEverything, handTyped, DEFAULTS , heldOutSplit } from './score.mjs';
 import { injectFaults } from './faults.mjs';
 import { evaluate, marginFor } from './policy.mjs';
 import { fit } from './learn.mjs';
@@ -30,7 +30,9 @@ function identifiability(fitted) {
   const out = [];
   for (const [k, v] of Object.entries(fitted.identified ?? {})) {
     out.push(`    ${k.padEnd(26)} picked ${String(v.picked).padStart(5)}` +
-      (v.flat ? `  — but ${v.tied.length} values tie: [${v.tied.join(', ')}]  NOT IDENTIFIED` : '  — uniquely best'));
+      (v.flat ? `  — ${v.unbounded
+        ? `the plateau has NO UPPER EDGE: every value above ${v.gridMax} tested scores the same`
+        : `but ${v.tied.length} of the tested values tie: [${v.tied.join(', ')}]`}  NOT IDENTIFIED` : '  — uniquely best'));
   }
   return out.join('\n');
 }
@@ -75,9 +77,10 @@ for (const { asset } of assets) {
   // label built partly from the other side. Drop a window's worth of ticks
   // between the halves so no fitted tick shares evidence with a scored one.
   const tickSec = panel.length > 1 ? panel[1].bucket - panel[0].bucket : 60;
-  const embargo = Math.ceil(DEFAULTS.windowSec / tickSec);
+  // shared with leakage.mjs, so breaking it here turns that proof red
+  const { embargo } = heldOutSplit(panel);
   const half = Math.floor(panel.length / 2);
-  const first = panel.slice(0, Math.max(1, half - embargo)), second = panel.slice(half + embargo);
+  const { first, second } = heldOutSplit(panel);
 
   console.log(`${'='.repeat(78)}\n${asset} — ${panel.length} ticks, feeds: ${feeds.join(', ')}`);
   console.log(`fit ${first.length} ticks · embargo ${embargo * 2} ticks (${(embargo * 2 * tickSec / 60).toFixed(0)}min) · score ${second.length} ticks\n`);

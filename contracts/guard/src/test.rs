@@ -26,7 +26,9 @@ fn setup(env: &Env, max_div_bps: u32, quorum: u32, net: i128) -> (GuardClient<'s
         evidence: BytesN::from_array(env, &[0u8; 32]),
         net_per_1k: net,
     };
-    client.init(&admin, &seed);
+    // mocked for this call only: the tests that assert init and propose
+    // require a signature must not inherit a blanket mock
+    client.mock_all_auths().init(&admin, &seed);
     (client, admin)
 }
 
@@ -216,21 +218,6 @@ fn refuses_a_candidate_that_loses_money() {
     assert_eq!(client.refusals(), 1);
 }
 
-#[test]
-fn the_margin_is_capped_so_a_strong_incumbent_cannot_freeze_learning() {
-    // Uncapped, a 2% margin on an incumbent of 100_000 would demand +2000.
-    // ANNEAL's uncapped penalty drove output to zero; this is that scar, tested.
-    assert_eq!(Guard::margin_for(100_000), MAX_REL_MARGIN);
-    assert_eq!(Guard::margin_for(1_000_000), MAX_REL_MARGIN);
-
-    let env = Env::default();
-    env.mock_all_auths();
-    let (client, _) = setup(&env, 100, 2, 100_000);
-    // +250 is enough even though 2% would have been +2000.
-    let o = client.propose(&candidate(&env, &client, 100_000 + MAX_REL_MARGIN));
-    assert!(o.promoted);
-    assert_eq!(o.version, 2);
-}
 
 #[test]
 fn the_margin_never_falls_below_the_absolute_floor() {
@@ -402,4 +389,40 @@ fn an_empty_rule_set_cannot_be_promoted() {
     bad.rules = Vec::new(&env);
     bad.net_per_1k = 10_000;
     assert_eq!(client.try_propose(&bad), Err(Ok(GuardError::NoRules)));
+}
+
+#[test]
+fn a_score_above_what_the_scorer_can_produce_is_rejected() {
+    // i128::MAX promoted once makes `needed` saturate at i128::MAX for ever,
+    // freezing learning permanently through the field the margin rule trusts.
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, _) = setup(&env, 100, 2, 100);
+    let mut cand = client.current();
+    cand.net_per_1k = i128::MAX;
+    assert_eq!(client.try_propose(&cand), Err(Ok(GuardError::ScoreOutOfRange)));
+    cand.net_per_1k = MAX_NET_PER_1K + 1;
+    assert_eq!(client.try_propose(&cand), Err(Ok(GuardError::ScoreOutOfRange)));
+    // and the ceiling itself still works
+    cand.net_per_1k = MAX_NET_PER_1K;
+    assert!(client.try_propose(&cand).is_ok());
+    assert_eq!(client.current().net_per_1k, MAX_NET_PER_1K);
+}
+
+#[test]
+fn init_requires_the_admin_to_sign() {
+    // Anyone could call init on a freshly deployed contract and install
+    // themselves as admin.
+    let env = Env::default();
+    let id = env.register(Guard, ());
+    let client = GuardClient::new(&env, &id);
+    let admin = Address::generate(&env);
+    let mut rules: Vec<FeedRule> = Vec::new(&env);
+    rules.push_back(FeedRule { feed: Address::generate(&env), max_age: 600, decimals: 14 });
+    let seed = Policy {
+        version: 0, rules, max_divergence_bps: 100, min_quorum: 1, published_at: 0,
+        evidence: BytesN::from_array(&env, &[0u8; 32]), net_per_1k: 100,
+    };
+    // auths NOT mocked
+    assert!(client.try_init(&admin, &seed).is_err());
 }

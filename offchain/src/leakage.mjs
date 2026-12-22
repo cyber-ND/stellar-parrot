@@ -1,112 +1,133 @@
-// Does information from the scoring window reach the fitting window?
-//
-// A check that cannot fail proves nothing, so each check here is run twice:
-// once against the real system, and once against a deliberately cheating
-// version it is supposed to catch. If a check passes the cheater, it is
-// decoration and this file says so and exits non-zero.
-//
-// WHAT THIS CAN CATCH
-//   - a decision function that reads a quote stamped later than the tick
-//   - a fit/score split whose reference windows overlap
-//   - a reference that moves when the policy under test changes
-//
-// WHAT THIS CANNOT CATCH
-//   - bias shared by the feeds that build the reference. The reference is the
-//     median of the graded feeds, so a common upstream error is invisible to
-//     every check here. See score.mjs for the same warning.
-
+/**
+ * Proves that nothing in the pipeline reads data it should not have.
+ *
+ * Each check runs twice: once against the real system, once against a
+ * deliberate cheater it must catch. A check whose cheater is caught by
+ * construction proves nothing, so each cheater here is a real mutation of the
+ * real system, not a stand-in that differs from itself.
+ *
+ * Three earlier versions of this file were decoration:
+ *   - check 1's honest arm ignored the two arguments that differed between
+ *     its own calls, so both sides were equal whatever the system did;
+ *   - check 2 recomputed its own embargo and verified an arithmetic identity,
+ *     so zeroing the pipeline's real embargo left this file green while the
+ *     report printed "embargo 0 ticks";
+ *   - check 3's cheater incremented a counter, so it differed from itself
+ *     regardless of the reference it was supposedly corrupting.
+ */
 import { loadRows, buildPanel, defaultSource } from './dataset.mjs';
-import { buildReference, scorePolicy, DEFAULTS } from './score.mjs';
+import { buildReference, scorePolicy, heldOutSplit, handTyped, DEFAULTS } from './score.mjs';
 import { evaluate } from './policy.mjs';
 
+const ASSET = 'XLM';
 const { rows } = loadRows(defaultSource());
-const { panel, feeds } = buildPanel(rows, 'XLM');
-const refAt = buildReference(rows, 'XLM');
-const policy = { rules: feeds.map(() => ({ max_age: 600 })), max_divergence_bps: 100, min_quorum: 1 };
+const { panel, feeds } = buildPanel(rows, ASSET);
+const refAt = buildReference(rows, ASSET);
+const policy = handTyped(feeds.length);
+const bi = (k, v) => (typeof v === 'bigint' ? v.toString() : v);
 
 let failures = 0;
-const report = (ok, name, detail = '') => {
-  console.log(`${ok ? '  PASS' : '  FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
+const report = (ok, what, detail = '') => {
+  console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${what}${detail ? ` — ${detail}` : ''}`);
   if (!ok) failures++;
 };
 
 // ---------------------------------------------------------------- check 1
-// A verdict at tick t must not change when every observation after t is
-// removed. If it does, the decision read the future.
-function futureBlind(evalFn, sample = 220) {
-  const step = Math.max(1, Math.floor(panel.length / sample));
-  for (let i = 0; i < panel.length; i += step) {
-    const row = panel[i];
-    const full = evalFn(policy, row.quotes, row.bucket, panel, i);
-    const truncated = evalFn(policy, row.quotes, row.bucket, panel.slice(0, i + 1), i);
-    if (JSON.stringify(full, bi) !== JSON.stringify(truncated, bi)) {
-      return { blind: false, at: row.bucket };
-    }
+// No tick may carry a quote stamped later than the tick itself. This is a
+// property of the panel the pipeline actually builds, so corrupting the panel
+// is a real mutation rather than a different function.
+console.log('check 1 — no decision is given data from its own future');
+
+function noFutureQuotes(p) {
+  for (const row of p) {
+    for (const q of row.quotes) if (q.timestamp > row.bucket) return { clean: false, at: row.bucket };
   }
-  return { blind: true };
+  return { clean: true };
 }
-const bi = (k, v) => (typeof v === 'bigint' ? v.toString() : v);
+const real = noFutureQuotes(panel);
+report(real.clean, 'the panel the pipeline builds carries no future quote',
+  real.clean ? `${panel.length} ticks checked` : `tick ${real.at}`);
 
-console.log('check 1 — the decision function cannot see past its own tick');
-const honest = (pol, quotes, now) => evaluate(pol, quotes, now);
-report(futureBlind(honest).blind, 'real evaluate() is future-blind');
+// cheater: the same panel with one quote pulled back from the next tick —
+// exactly the mistake a careless buildPanel would make
+const leaky = panel.map((r) => ({ ...r, quotes: r.quotes.map((q) => ({ ...q })) }));
+for (let i = 0; i < leaky.length - 1; i++) {
+  const ahead = leaky[i + 1].quotes[0];
+  if (ahead && ahead.timestamp > leaky[i].bucket) { leaky[i].quotes.push({ ...ahead }); break; }
+}
+const caught1 = !noFutureQuotes(leaky).clean;
+report(caught1, 'the same check CATCHES a panel that leaked one tick back',
+  caught1 ? 'check is live' : 'CHECK IS DECORATION');
 
-// the cheater: peeks one tick ahead and lets a future quote into the decision
-const cheat = (pol, quotes, now, view, i) => {
-  const ahead = view && view[i + 1];
-  const extra = ahead ? ahead.quotes.map((q) => ({ ...q, timestamp: now })) : [];
-  return evaluate(pol, [...quotes, ...extra], now);
-};
-const caught = !futureBlind(cheat).blind;
-report(caught, 'the same check CATCHES a function that peeks ahead',
-  caught ? 'check is live' : 'CHECK IS DECORATION');
+// and the decision function itself must refuse such a quote even if handed one
+const now = panel[10].bucket;
+const withFuture = [{ feed_index: 0, price: 11_000_000_000_000n, timestamp: now + 600 }];
+report(evaluate(policy, withFuture, now).used === 0, 'evaluate() refuses a future-dated quote');
 
 // ---------------------------------------------------------------- check 2
-// The reference is a centred window, so ticks either side of a split share
-// evidence unless an embargo separates them.
-console.log('\ncheck 2 — the held-out split is really separated');
-const tick = panel.length > 1 ? panel[1].bucket - panel[0].bucket : 60;
+// The reference is a centred window, so the two halves share evidence unless
+// an embargo separates them. This reads the split the PIPELINE uses.
+console.log('\ncheck 2 — the held-out split the pipeline actually uses is separated');
 
-function overlap(embargoTicks) {
-  const half = Math.floor(panel.length / 2);
-  const fitEnd = panel[Math.max(0, half - embargoTicks - 1)].bucket;
-  const scoreStart = panel[Math.min(panel.length - 1, half + embargoTicks)].bucket;
-  // the newest evidence any fitted tick's label can reach
-  const fitReach = fitEnd + DEFAULTS.windowSec;
-  // the oldest evidence any scored tick's label can reach
-  const scoreReach = scoreStart - DEFAULTS.windowSec;
-  return { overlaps: fitReach > scoreReach, fitReach, scoreReach };
+function separated(split) {
+  if (!split.first.length || !split.second.length) return { ok: false, why: 'empty half' };
+  const fitEnd = split.first[split.first.length - 1].bucket;
+  const scoreStart = split.second[0].bucket;
+  const fitReach = fitEnd + DEFAULTS.windowSec;       // newest evidence a fitted label touches
+  const scoreReach = scoreStart - DEFAULTS.windowSec; // oldest evidence a scored label touches
+  return { ok: fitReach <= scoreReach, fitReach, scoreReach, embargo: split.embargo };
 }
-const used = Math.ceil(DEFAULTS.windowSec / tick);
-const withEmbargo = overlap(used);
-report(!withEmbargo.overlaps, `embargo of ${used} ticks separates the halves`,
-  `fit labels reach ${withEmbargo.fitReach}, scored labels reach back to ${withEmbargo.scoreReach}`);
 
-const without = overlap(0);
-report(without.overlaps, 'the same check CATCHES a split with no embargo',
-  without.overlaps ? 'check is live' : 'CHECK IS DECORATION');
+const live = separated(heldOutSplit(panel));
+report(live.ok, `the pipeline's own split (embargo ${live.embargo} ticks) separates the halves`,
+  `fit labels reach ${live.fitReach}, scored labels reach back to ${live.scoreReach}`);
+
+// cheater: the same function with the embargo removed. If someone sets the
+// pipeline's windowSec to 0, heldOutSplit returns embargo 0 and the PASS above
+// becomes a FAIL — which is the whole point of reading it from there.
+const none = separated(heldOutSplit(panel, { windowSec: 0 }));
+report(!none.ok, 'the same check CATCHES a split with no embargo',
+  !none.ok ? 'check is live' : 'CHECK IS DECORATION');
 
 // ---------------------------------------------------------------- check 3
-// The label must not depend on the thing being judged.
+// The label must not depend on the thing being judged. The cheater is a real
+// reference that scoring is able to move, read through the same protocol.
 console.log('\ncheck 3 — the reference does not move with the policy');
+
+const sampleTicks = panel.filter((_, i) => i % 50 === 0).slice(0, 40);
 const tight = { ...policy, max_divergence_bps: 1, min_quorum: 3 };
 const loose = { ...policy, max_divergence_bps: 100000, min_quorum: 1 };
-const sampleTicks = panel.filter((_, i) => i % 50 === 0).slice(0, 40);
-const refsBefore = sampleTicks.map((r) => refAt(r.bucket));
-scorePolicy(tight, panel, refAt, evaluate);
-scorePolicy(loose, panel, refAt, evaluate);
-const refsAfter = sampleTicks.map((r) => refAt(r.bucket));
-report(JSON.stringify(refsBefore, bi) === JSON.stringify(refsAfter, bi),
-  'reference is identical before and after scoring two opposite policies');
 
-// the cheater: a reference that shifts toward whatever the policy accepted
-let poisoned = 0;
-const cheatRef = (t) => { poisoned++; return refAt(t) + BigInt(poisoned); };
-const a = sampleTicks.map((r) => cheatRef(r.bucket));
-const b = sampleTicks.map((r) => cheatRef(r.bucket));
-const caught3 = JSON.stringify(a, bi) !== JSON.stringify(b, bi);
-report(caught3, 'the same check CATCHES a reference that drifts',
-  caught3 ? 'check is live' : 'CHECK IS DECORATION');
+/** Read the reference, score two opposite policies, read it again. */
+function stableUnderScoring(ref) {
+  const before = sampleTicks.map((r) => ref(r.bucket));
+  scorePolicy(tight, panel, ref, evaluate);
+  scorePolicy(loose, panel, ref, evaluate);
+  const after = sampleTicks.map((r) => ref(r.bucket));
+  return JSON.stringify(before, bi) === JSON.stringify(after, bi);
+}
+
+report(stableUnderScoring(refAt), 'reference is identical before and after scoring two opposite policies');
+
+// cheater: a reference that nudges itself every time a policy accepts a price —
+// the shape a label would take if it quietly learned from the guard's verdicts
+let drift = 0n;
+const corruptible = (t) => {
+  const v = refAt(t);
+  return v === null ? null : v + drift;
+};
+const spy = (pol, quotes, nowTs) => {
+  const v = evaluate(pol, quotes, nowTs);
+  if (v.accepted) drift += 1n;              // scoring moves the label
+  return v;
+};
+const beforeC = sampleTicks.map((r) => corruptible(r.bucket));
+scorePolicy(tight, panel, corruptible, spy);
+scorePolicy(loose, panel, corruptible, spy);
+const afterC = sampleTicks.map((r) => corruptible(r.bucket));
+const caught3 = JSON.stringify(beforeC, bi) !== JSON.stringify(afterC, bi);
+report(caught3, 'the same check CATCHES a reference that scoring can move',
+  caught3 ? `check is live (drifted ${drift})` : 'CHECK IS DECORATION');
 
 console.log(`\n${failures ? failures + ' CHECK(S) FAILED' : 'all checks passed, and each one caught its cheater'}`);
 process.exit(failures ? 1 : 0);

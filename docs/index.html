@@ -50,10 +50,21 @@
   margin.</p>
 
   <h2>The live contract <span class="tag live">read from testnet now</span></h2>
+  <p class="dim" style="margin:-6px 0 0;font-size:14px">Everything in this panel is
+  fetched from Soroban RPC when the page loads. Everything below it is computed
+  offline and cached in this repo.</p>
   <div class="panel">
     <div class="mono dim" id="cid">reading the chain…</div>
     <div class="grid" style="margin-top:14px" id="chain"></div>
     <div id="rules" style="margin-top:14px"></div>
+    <p class="dim" style="font-size:13px;margin:14px 0 0">
+      The version, rules, quorum and refusal count are the contract's own answers.
+      <strong class="warn">The score is not a measurement.</strong> It is the number the
+      proposer submitted, computed on the <em>fault-injected</em> evaluation — on
+      unfaulted mainnet data every policy ties at 1000, so no real-data score can
+      rank them. The contract stores it and compares it; it cannot verify it, and
+      the <code>evidence</code> hash beside it is never checked.
+    </p>
   </div>
 
   <h2>What it would have done, refitting as data arrived <span class="tag sim">simulated faults</span></h2>
@@ -156,7 +167,7 @@ const S = await new Promise((resolve, reject) => {
 });
 
 const RPC = 'https://soroban-testnet.stellar.org';
-const CONTRACT = 'CBRFLFXEXAUXL4SEUU7DD2C3PLBEAHV6JTEYRTGV3H4XRL2DKVKCVSCV';
+const CONTRACT = 'CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z3AOSO';
 const EXPLORER = 'https://stellar.expert/explorer/testnet/contract/' + CONTRACT;
 
 const el = (id) => document.getElementById(id);
@@ -185,7 +196,7 @@ readChain().then(({ policy, refusals }) => {
   el('cid').innerHTML = `contract <a href="${EXPLORER}">${CONTRACT}</a>`;
   el('chain').innerHTML =
     stat('live policy', 'v' + policy.version, 'good') +
-    stat('its measured score', policy.net_per_1k + ' /1k') +
+    stat('score it reported', policy.net_per_1k + ' /1k', 'warn') +
     stat('candidates refused', refusals, refusals > 0 ? 'warn' : '') +
     stat('divergence band', policy.max_divergence_bps + ' bps') +
     stat('quorum', policy.min_quorum);

@@ -14,14 +14,25 @@ use soroban_sdk::{
 /// off-chain, so feeds with different precision are comparable here.
 pub const NORM_DECIMALS: u32 = 14;
 
+/// The scorer cannot produce more than 1000 (net per 1,000 ticks, all usable).
+/// Without this bound a single proposal carrying i128::MAX wins once and then
+/// saturates `needed` at i128::MAX for ever, so nothing can ever be promoted
+/// again — a permanent freeze through the very field the margin rule trusts.
+/// The old margin cap was named as the defence against a frozen incumbent and
+/// did not cover this, because the freeze comes from the score, not the margin.
+pub const MAX_NET_PER_1K: i128 = 1000;
+
 /// A candidate must beat the incumbent by at least this, in net units per 1,000
 /// checks, whatever the relative margin works out to.
 const MIN_ABS_MARGIN: i128 = 5;
 /// ...or by this share of the incumbent's score, in basis points (2%).
 const MIN_REL_MARGIN_BPS: i128 = 200;
-/// Cap on the relative margin. Without this a high-scoring incumbent demands an
-/// impossible improvement and learning stops dead.
-const MAX_REL_MARGIN: i128 = 250;
+// A MAX_REL_MARGIN of 250 stood here, justified as stopping a high-scoring
+// incumbent from demanding an impossible improvement. It could never engage:
+// it binds only above a net of 12,500, and net_per_1k is bounded at 1000,
+// where the margin is 20. Dead code, defended by a test that fed it scores the
+// scorer cannot produce. The real freeze risk was the self-reported score
+// itself, which is why MAX_NET_PER_1K exists.
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -32,6 +43,7 @@ pub enum GuardError {
     NoRules = 3,
     UnknownVersion = 4,
     BadQuorum = 5,
+    ScoreOutOfRange = 6,
 }
 
 /// What the guard is willing to believe from one feed.
@@ -132,6 +144,13 @@ impl Guard {
             return Err(GuardError::NoRules);
         }
         check_quorum(&seed)?;
+        if seed.net_per_1k > MAX_NET_PER_1K {
+            return Err(GuardError::ScoreOutOfRange);
+        }
+        // `init` installs the admin, so it must be signed by the account
+        // claiming that role. Without this anyone can claim admin on a
+        // freshly deployed, uninitialised contract.
+        admin.require_auth();
         let mut seed = seed;
         seed.version = 1;
         seed.published_at = env.ledger().timestamp();
@@ -175,10 +194,7 @@ impl Guard {
         if incumbent_net <= 0 {
             return MIN_ABS_MARGIN;
         }
-        let mut rel = incumbent_net.saturating_mul(MIN_REL_MARGIN_BPS) / 10_000;
-        if rel > MAX_REL_MARGIN {
-            rel = MAX_REL_MARGIN;
-        }
+        let rel = incumbent_net.saturating_mul(MIN_REL_MARGIN_BPS) / 10_000;
         if rel < MIN_ABS_MARGIN {
             MIN_ABS_MARGIN
         } else {
@@ -207,6 +223,9 @@ impl Guard {
             return Err(GuardError::NoRules);
         }
         check_quorum(&candidate)?;
+        if candidate.net_per_1k > MAX_NET_PER_1K {
+            return Err(GuardError::ScoreOutOfRange);
+        }
 
         let needed = incumbent
             .net_per_1k

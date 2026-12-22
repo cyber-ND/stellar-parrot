@@ -57,12 +57,14 @@ export function evaluate(policy, quotes, now) {
 /** The margin the contract demands of a candidate. Mirrors Guard::margin_for. */
 export const MIN_ABS_MARGIN = 5n;
 export const MIN_REL_MARGIN_BPS = 200n;
-export const MAX_REL_MARGIN = 250n;
+// The contract's margin cap was removed as unreachable dead code; this mirror
+// follows it. net_per_1k is bounded instead, which is what actually stops a
+// self-reported score from freezing promotion for ever.
+export const MAX_NET_PER_1K = 1000n;
 
 export function marginFor(incumbentNet) {
   const n = BigInt(incumbentNet);
   if (n <= 0n) return MIN_ABS_MARGIN;
   let rel = idiv(n * MIN_REL_MARGIN_BPS, 10000n);
-  if (rel > MAX_REL_MARGIN) rel = MAX_REL_MARGIN;
   return rel < MIN_ABS_MARGIN ? MIN_ABS_MARGIN : rel;
 }

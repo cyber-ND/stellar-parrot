@@ -20,6 +20,23 @@ const MUTANTS = [
   ['src/faults.mjs',  'magLo + Math.floor(rand() * Math.max(1, magHi - magLo))', '100 + Math.floor(rand() * 900)', 'jump magnitude hardcoded again'],
   ['src/faults.mjs',  'if (touched) episodes.push({ kind, feed, from: out[i].bucket, ticks, mag, touched });',
                       'episodes.push({ kind, feed, from: out[i].bucket, ticks, mag, touched });', 'no-op episodes counted again'],
+
+  // --- found surviving by the third audit: learn.mjs and the scoring
+  // --- parameters had no coverage at all, so all of these passed unnoticed
+  ['src/learn.mjs',   'const pick = tied[Math.floor((tied.length - 1) / 2)];',
+                      'const pick = tied[0];',                        'tie-break takes the tightest edge'],
+  ['src/learn.mjs',   'const pick = tied[Math.floor((tied.length - 1) / 2)];',
+                      'const pick = tied[tied.length - 1];',          'tie-break takes the loosest edge'],
+  ['src/learn.mjs',   'flat: tied.length > 1 || unbounded,',          'flat: false,',  'identifiability always claims uniquely best'],
+  ['src/learn.mjs',   'const unbounded = probes.length > 0 && probes.every((v) => scoreOf(apply(best, v)) === topNet);',
+                      'const unbounded = false;',                     'unbounded plateau hidden'],
+  ['src/learn.mjs',   'Math.ceil(sorted.length * q)',                 'Math.floor(sorted.length * q)', 'quantile off by one'],
+  ['src/score.mjs',   'H: 1,',                                        'H: 0,',         'halting made free'],
+  ['src/score.mjs',   'windowSec: 900,',                              'windowSec: 60,', 'reference window shrunk'],
+  ['src/score.mjs',   'minRefObs: 2,',                                'minRefObs: 1,',  'one observation treated as truth'],
+  ['src/score.mjs',   'const embargo = Math.ceil(windowSec / tickSec);', 'const embargo = 0;', 'held-out embargo removed'],
+  ['src/dataset.mjs', 'tick = 60,',                                   'tick = 300,',    'panel can no longer see staleness'],
+  ['src/faults.mjs',  'q.age = out[j].bucket - frozenTs;',            'q.age = 0;',     'frozen feed no longer looks old'],
 ];
 
 let caught = 0, missed = [];
@@ -29,7 +46,7 @@ for (const [file, from, to, label] of MUTANTS) {
   writeFileSync(file, original.replace(from, to));
   let survived = false;
   try {
-    execFileSync('node', ['--test', 'test/units.test.mjs'], { stdio: 'pipe' });
+    execFileSync('node', ['--test', 'test/'], { stdio: 'pipe' });
     survived = true;                       // suite passed with broken code
   } catch { /* suite failed: the mutant was caught */ }
   writeFileSync(file, original);

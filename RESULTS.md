@@ -108,7 +108,10 @@ audit found this; I verified it before changing anything. Over 20 fresh seeds:
 | 100–1000 bps | 18 / 20 | +154 |
 | 300–1000 bps | 18 / 20 | +154 |
 
-Below ~100 bps both policies score 1000 and the guard is inert. This is
+Below ~100 bps the guard cannot win, and between 81 and 99 bps it actively
+loses — across 20 seeds it trails accept-everything in 6, by up to 49 points,
+because it halts for divergence that was never going to produce a wrong price.
+"Inert" was too kind. The reason it cannot win is
 structural: with two feeds the output is their median, so one feed wrong by *m*
 shifts the result by *m/2*, and a 50 bps tolerance only sees harm at *m* ≥ 100.
 **Taking the median is itself a guard**; the explicit band only adds anything
@@ -129,7 +132,7 @@ identically, so the data does not choose between them:
 | redstone `max_age` | 600 s | 5 tie: 60, 300, 600, 900, 3600 |
 | reflector-cex `max_age` | 480 s | 8 tie: 240 … 3600 |
 | reflector-dex `max_age` | 1860 s | 16 tie |
-| divergence band | 99 bps | 9 tie: 39, 41, 50, 66, 99, 100, 165, 200, 500 |
+| divergence band | 99 bps | **no upper edge** — a dense scan finds 2,962 consecutive bands (39…3000+) scoring identically, and 10⁹ ties too |
 | **min_quorum** | **1** | **uniquely best** |
 
 An earlier version of this document reported `divergence = 100 bps` as a
@@ -140,9 +143,13 @@ initialisation, published as derived on the same page that criticised
 hand-typed constants. Bands of 50, 100 and 200 score identically: 955 net, 14
 halts, 0 wrong, all three.
 
-Ties now resolve to the **median of the tied set** — committing to neither edge
-of a plateau whose edges carry no information — and every parameter is printed
-with `NOT IDENTIFIED` where it ties.
+Ties resolve to the **median of the tied set**. Be clear about what that means:
+the tied set is the plateau's intersection with a 12-point candidate grid, so it
+is the median of the *grid*, not of the plateau — and where the plateau is
+unbounded the grid's top is an artifact of the grid. The report now probes past
+the grid and prints `NO UPPER EDGE` rather than a tidy count. The honest reading
+is that this data does not choose these thresholds at all; it only rules out the
+small ones.
 
 ## USDC: the baseline wins
 
@@ -172,8 +179,10 @@ counts is learned against accept-everything, and the learner loses.
    claim. Spot is per-minute while feeds publish every 5 minutes, so some
    measured error is publication lag, not inaccuracy; the two are not separated.
 2. **XLM is two feeds.** RedStone appears in 13 of 1,294 ticks (1.0%) and in no
-   fit window at all. Its `max_age` in any "learned" XLM policy is the seed
-   value, untouched, because the learner never saw a RedStone quote.
+   fit window at all. Its `max_age` in any "learned" XLM policy is therefore
+   arbitrary: every candidate ties, so the learner assigns the median of its own
+   grid to a feed it has never observed. It is reported `NOT IDENTIFIED`, and
+   the deployed policy drops RedStone, so nothing on chain depends on it.
 3. **Mixed denominations.** `reflector-cex` quotes XLM/USD, `reflector-dex`
    quotes XLM/USDC, medianed without conversion. USDC/USD sat ~6 bps off par
    here, so the divergence is partly a persistent offset, not symmetric noise.
@@ -191,10 +200,14 @@ counts is learned against accept-everything, and the learner loses.
 
 ## On chain
 
-Contract `CBRFLFXEXAUXL4SEUU7DD2C3PLBEAHV6JTEYRTGV3H4XRL2DKVKCVSCV`, testnet.
+Contract `CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z3AOSO`, testnet.
 The deployed policy covers exactly the two feeds its score was measured on —
 benchmarking one configuration and deploying another is how a result stops
 meaning anything.
+
+Every `net_per_1k` below is from the **fault-injected** evaluation, because on
+unfaulted data every policy ties at 1000. The transactions are real; the scores
+inside them are simulated, and the contract cannot verify either.
 
 | step | outcome |
 |---|---|
@@ -202,6 +215,7 @@ meaning anything.
 | `propose` the learned policy | `{"needed":302,"offered":938,"promoted":true}` → **v2** |
 | `propose` a candidate scoring 950 | `refused`, `refusals() = 1`, incumbent still v2 |
 | `propose` with `min_quorum = 0` | `Error(Contract, #5)` |
+| `propose` with `net_per_1k = i128::MAX` | `Error(Contract, #6)` |
 
 That last one was a real defect: `min_quorum = 0` was installable and then
 trapped `evaluate` on an empty vector — a permanent denial of service reachable

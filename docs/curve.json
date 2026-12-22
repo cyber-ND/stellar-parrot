@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-22T07:03:12.324Z",
+  "generated": "2026-12-22T07:24:19.189Z",
   "asset": "XLM",
   "feeds": [
     "redstone",
@@ -241,7 +241,9 @@
       ],
       "picked": 600,
       "net": 1000,
-      "flat": true
+      "flat": true,
+      "unbounded": true,
+      "gridMax": 3600
     },
     "reflector-cex max_age": {
       "tied": [
@@ -256,7 +258,9 @@
       ],
       "picked": 480,
       "net": 1000,
-      "flat": true
+      "flat": true,
+      "unbounded": true,
+      "gridMax": 3600
     },
     "reflector-dex max_age": {
       "tied": [
@@ -279,7 +283,9 @@
       ],
       "picked": 1860,
       "net": 1000,
-      "flat": true
+      "flat": true,
+      "unbounded": true,
+      "gridMax": 6660
     },
     "divergence": {
       "tied": [
@@ -295,7 +301,9 @@
       ],
       "picked": 99,
       "net": 1000,
-      "flat": true
+      "flat": true,
+      "unbounded": true,
+      "gridMax": 500
     },
     "quorum": {
       "tied": [
@@ -303,7 +311,9 @@
       ],
       "picked": 1,
       "net": 1000,
-      "flat": false
+      "flat": false,
+      "unbounded": false,
+      "gridMax": 1
     }
   },
   "realData": {

@@ -11,10 +11,10 @@ fit 632 ticks · embargo 30 ticks (30min) · score 632 ticks
 
 REAL DATA ONLY (measured)
   learned on first half: ages=[600,480,480]s div=50bps quorum=1
-    redstone max_age           picked   600  — but 5 values tie: [60, 300, 600, 900, 3600]  NOT IDENTIFIED
-    reflector-cex max_age      picked   480  — but 8 values tie: [240, 300, 360, 480, 600, 720, 900, 3600]  NOT IDENTIFIED
-    reflector-dex max_age      picked   480  — but 8 values tie: [240, 300, 360, 480, 600, 720, 900, 3600]  NOT IDENTIFIED
-    divergence                 picked    50  — but 11 values tie: [23, 25, 29, 35, 46, 50, 69, 100, 115, 200, 500]  NOT IDENTIFIED
+    redstone max_age           picked   600  — the plateau has NO UPPER EDGE: every value above 3600 tested scores the same  NOT IDENTIFIED
+    reflector-cex max_age      picked   480  — the plateau has NO UPPER EDGE: every value above 3600 tested scores the same  NOT IDENTIFIED
+    reflector-dex max_age      picked   480  — the plateau has NO UPPER EDGE: every value above 3600 tested scores the same  NOT IDENTIFIED
+    divergence                 picked    50  — the plateau has NO UPPER EDGE: every value above 500 tested scores the same  NOT IDENTIFIED
     quorum                     picked     1  — uniquely best
   learned, held out          net=  1000  usable=  632 wrong=   0 halt=    0  unscorable=0
   hand-typed v1, held out    net=   987  usable=  628 wrong=   0 halt=    4  unscorable=0
@@ -24,10 +24,10 @@ REAL DATA ONLY (measured)
 WITH INJECTED FAULTS (simulated, not measured)
   10 fault episodes in the scoring half: jump×5 dropout×1 freeze×4
   learned on faulted first half: ages=[600,480,1860]s div=99bps quorum=1
-    redstone max_age           picked   600  — but 5 values tie: [60, 300, 600, 900, 3600]  NOT IDENTIFIED
-    reflector-cex max_age      picked   480  — but 8 values tie: [240, 300, 360, 480, 600, 720, 900, 3600]  NOT IDENTIFIED
-    reflector-dex max_age      picked  1860  — but 16 values tie: [240, 300, 360, 480, 600, 720, 900, 1860, 2220, 2790, 3330, 3600, 3720, 4440, 5580, 6660]  NOT IDENTIFIED
-    divergence                 picked    99  — but 9 values tie: [39, 41, 50, 66, 99, 100, 165, 200, 500]  NOT IDENTIFIED
+    redstone max_age           picked   600  — the plateau has NO UPPER EDGE: every value above 3600 tested scores the same  NOT IDENTIFIED
+    reflector-cex max_age      picked   480  — the plateau has NO UPPER EDGE: every value above 3600 tested scores the same  NOT IDENTIFIED
+    reflector-dex max_age      picked  1860  — the plateau has NO UPPER EDGE: every value above 6660 tested scores the same  NOT IDENTIFIED
+    divergence                 picked    99  — the plateau has NO UPPER EDGE: every value above 500 tested scores the same  NOT IDENTIFIED
     quorum                     picked     1  — uniquely best
   learned, held out          net=   956  usable=  618 wrong=   0 halt=   14  unscorable=0
   hand-typed v1, held out    net=   525  usable=  482 wrong=   0 halt=  150  unscorable=0
@@ -47,9 +47,9 @@ fit 629 ticks · embargo 30 ticks (30min) · score 630 ticks
 
 REAL DATA ONLY (measured)
   learned on first half: ages=[600,480]s div=25bps quorum=1
-    redstone max_age           picked   600  — but 5 values tie: [60, 300, 600, 900, 3600]  NOT IDENTIFIED
-    reflector-cex max_age      picked   480  — but 8 values tie: [240, 300, 360, 480, 600, 720, 900, 3600]  NOT IDENTIFIED
-    divergence                 picked    25  — but 8 values tie: [0, 1, 10, 25, 50, 100, 200, 500]  NOT IDENTIFIED
+    redstone max_age           picked   600  — the plateau has NO UPPER EDGE: every value above 3600 tested scores the same  NOT IDENTIFIED
+    reflector-cex max_age      picked   480  — the plateau has NO UPPER EDGE: every value above 3600 tested scores the same  NOT IDENTIFIED
+    divergence                 picked    25  — the plateau has NO UPPER EDGE: every value above 500 tested scores the same  NOT IDENTIFIED
     quorum                     picked     1  — uniquely best
   learned, held out          net=  1000  usable=  630 wrong=   0 halt=    0  unscorable=0
   hand-typed v1, held out    net=  -959  usable=   13 wrong=   0 halt=  617  unscorable=0
@@ -59,9 +59,9 @@ REAL DATA ONLY (measured)
 WITH INJECTED FAULTS (simulated, not measured)
   6 fault episodes in the scoring half: jump×4 freeze×2
   learned on faulted first half: ages=[600,3600]s div=25bps quorum=1
-    redstone max_age           picked   600  — but 5 values tie: [60, 300, 600, 900, 3600]  NOT IDENTIFIED
-    reflector-cex max_age      picked  3600  — but 8 values tie: [2220, 2790, 3330, 3600, 3720, 4440, 5580, 6660]  NOT IDENTIFIED
-    divergence                 picked    25  — but 8 values tie: [0, 1, 10, 25, 50, 100, 200, 500]  NOT IDENTIFIED
+    redstone max_age           picked   600  — the plateau has NO UPPER EDGE: every value above 3600 tested scores the same  NOT IDENTIFIED
+    reflector-cex max_age      picked  3600  — the plateau has NO UPPER EDGE: every value above 6660 tested scores the same  NOT IDENTIFIED
+    divergence                 picked    25  — the plateau has NO UPPER EDGE: every value above 500 tested scores the same  NOT IDENTIFIED
     quorum                     picked     1  — uniquely best
   learned, held out          net=   667  usable=  620 wrong=  10 halt=    0  unscorable=0
   hand-typed v1, held out    net=  -959  usable=   13 wrong=   0 halt=  617  unscorable=0

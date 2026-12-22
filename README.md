@@ -10,17 +10,22 @@ once by someone guessing. Stellar Parrot measures the feeds instead, fits the
 thresholds to what it measured, and puts the promotion decision in a contract
 so nobody can wave a bad policy through.
 
-**Live on Stellar testnet** — `CBRFLFXEXAUXL4SEUU7DD2C3PLBEAHV6JTEYRTGV3H4XRL2DKVKCVSCV`
+**Live on Stellar testnet** — `CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z3AOSO`
+
+Every score below is from the **fault-injected** evaluation (simulated), because
+on unfaulted mainnet data every policy ties at 1000 and no real-data score can
+rank them. The *transactions* are real; the *numbers inside them* are simulated.
 
 | what happened | receipt |
 |---|---|
-| seeded with the hand-typed baseline, `net_per_1k = 297` | [`8532df39…`](https://stellar.expert/explorer/testnet/tx/8532df39d5452f13d9e09e969c18b6e479f9a59a46912f7a0115a1942a674453) |
-| learned policy proposed, scored 938, **promoted to v2** | `{"needed":302,"offered":938,"promoted":true}` |
-| a candidate scoring 950 — better, not by enough | [`e5500c88…`](https://stellar.expert/explorer/testnet/tx/e5500c8868e5bdc3f211da271c9670e9f4ef6eb5e68eedbeee5a13cde36c84df) — `refused`, incumbent untouched |
+| seeded with the hand-typed baseline, `net_per_1k = 297` *(simulated)* | [`a0ef5d3e…`](https://stellar.expert/explorer/testnet/tx/a0ef5d3e4f7af384a44f6a991b7308b34f88d0e4eb2cfce0796aeafcbd01ae9a) |
+| learned policy proposed, scored 938 *(simulated)*, **promoted to v2** | [`eed8fcf3…`](https://stellar.expert/explorer/testnet/tx/eed8fcf3b112574de5b83587c3abda741fd2b8f6ffb4ffca5c38d0c3a7712966) — `{"needed":302,"offered":938,"promoted":true}` |
+| a candidate scoring 950 — better, not by enough | [`c1c12fd9…`](https://stellar.expert/explorer/testnet/tx/c1c12fd9ea0324a971cef3fa861020768b9782ce4ef659bf26fa28a1a47c6f55) — `refused`, incumbent untouched |
 | a policy with `min_quorum = 0` | `Error(Contract, #5)` — uninstallable |
+| a policy claiming `net_per_1k = i128::MAX` | `Error(Contract, #6)` — scores are bounded |
 
 `stellar contract fetch` the deployed wasm and it is byte-identical to a local
-`stellar contract build`.
+`stellar contract build`. Every receipt above is a real testnet transaction.
 
 ---
 
@@ -70,8 +75,11 @@ properly, across 20 fresh seeds:
 | 100–200 bps | 18 / 20 |
 | 100–1000 bps | 18 / 20 |
 
-51–80 bps is still two to three times the measured p99 divergence of 25 bps.
-Against faults that size **this guard is worth nothing**, and the reason is
+51–80 bps is still two to three times the 25 bps p99 of the pair with real
+coverage. Against faults that size **this guard is worth nothing** — and at
+81–99 bps it is worse than nothing: across 20 seeds it loses to
+accept-everything in 6 of them, by as much as 49 points, halting for faults
+that were never going to hurt. The reason it cannot win is
 structural rather than a bug: with two feeds the served price is their median,
 so a single feed in error by *m* moves the output by *m/2*. A 50 bps tolerance
 therefore only registers harm once one feed is 100 bps out — the same number
@@ -114,7 +122,12 @@ Measured divergence, re-runnable with `npm run divergence`:
 |---|---|---|---|---|---|
 | reflector-cex vs reflector-dex (XLM) | 1,284 | 8 bps | 17 | 25 | 30 |
 | redstone vs reflector-cex (XLM) | 13 | 6 bps | 13 | 43 | 43 |
+| redstone vs reflector-dex (XLM) | 13 | **24 bps** | 30 | 42 | 42 |
 | redstone vs reflector-cex (USDC) | 13 | 0 bps | 0 | 0 | 0 |
+
+An earlier version of this table dropped the third row, which has three times
+the median of the first. The 25 bps p99 quoted elsewhere is the cex-vs-dex pair
+on 1,284 ticks; the RedStone pairs reach 43 bps on 13.
 
 Results, baselines beside every figure, in [RESULTS.md](RESULTS.md).
 
@@ -123,15 +136,16 @@ Results, baselines beside every figure, in [RESULTS.md](RESULTS.md).
 `cd offchain && npm run site` → <http://localhost:8411>
 
 It reads the deployed contract **live from testnet RPC in your browser** — no
-backend, no key, no cached numbers — and draws the prequential curve with both
-baselines on the same axes. Under the curve it shows the fault-sensitivity
+backend and no key. The contract panel is live; the curve and the tables below
+it are computed offline and cached in this repo, and the page says so. It draws
+the prequential curve with both baselines on the same axes. Under the curve it shows the fault-sensitivity
 table and the identifiability table, because a curve without the conditions it
 depends on is just a line going up.
 
 ## How to run it
 
 ```bash
-cargo test -p stellar-parrot-guard     # 24 contract tests
+cargo test -p stellar-parrot-guard     # 25 contract tests
 cd offchain && npm install
 npm run feeds        # re-read every mainnet feed's own decimals/resolution/base
 npm run divergence   # the table above, from the committed snapshot
@@ -148,18 +162,17 @@ npm run site         # serve the front page
 `npm run check` runs the tests, the mutants, the leakage proof, the live feed
 registry and parity against the deployed contract in one go.
 
-```bash
-```
-
 `npm run report` reproduces [`docs/report-output.txt`](docs/report-output.txt)
 byte for byte.
 
 ## What is still weak
 
-**Only the quorum is identified.** Every other threshold sits on a plateau: on
-XLM with faults, 8 values of `reflector-cex max_age` score identically, and so
-do 9 values of the divergence band. The report prints `NOT IDENTIFIED` against
-each one. An earlier version hid this — coordinate ascent from the hand-typed
+**Only the quorum is identified, and the plateaus have no upper edge.** Every
+other threshold ties across every value tested above it — a divergence band of
+10⁹ scores exactly the same as the one that was picked. An earlier report said
+"9 values tie", which was the plateau's intersection with a 12-point candidate
+grid, not the plateau: a dense scan finds 2,962 consecutive bands scoring
+identically, unbounded above. The report now says `NO UPPER EDGE`. An earlier version hid this — coordinate ascent from the hand-typed
 seed accepts strict improvements only, so a parameter the data cannot constrain
 kept its initialisation of 100 bps, and that constant was published as a
 learned result on the same page that attacked hand-typed constants.

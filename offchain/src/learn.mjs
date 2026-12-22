@@ -13,7 +13,7 @@ import { scorePolicy, DEFAULTS } from './score.mjs';
  * samples, which inflated every published age percentile and the candidate
  * thresholds derived from them.
  */
-function quantile(sorted, q) {
+export function quantile(sorted, q) {
   if (!sorted.length) return 0;
   const rank = Math.max(1, Math.ceil(sorted.length * q));
   return sorted[Math.min(sorted.length, rank) - 1];
@@ -127,7 +127,22 @@ export function fit(panel, feeds, referenceAt, opts = {}) {
     }
     const tied = scored.filter((x) => x.net === topNet).map((x) => x.v).sort((a, b) => a - b);
     const pick = tied[Math.floor((tied.length - 1) / 2)];
-    identified[name] = { tied, picked: pick, net: topNet, flat: tied.length > 1 };
+
+    // The tied set is the plateau's intersection with a 12-point candidate
+    // grid, not the plateau. Reporting "9 values tie" when 2,962 consecutive
+    // values score the same — and the plateau has no upper edge at all —
+    // understates it by two orders of magnitude and flatters the fit. Probe
+    // past the grid's top so an unbounded plateau is reported as unbounded.
+    const top = tied[tied.length - 1];
+    const probes = [top * 2, top * 10, 1e9].filter((v) => Number.isFinite(v) && v > top);
+    const unbounded = probes.length > 0 && probes.every((v) => scoreOf(apply(best, v)) === topNet);
+
+    identified[name] = {
+      tied, picked: pick, net: topNet,
+      flat: tied.length > 1 || unbounded,
+      unbounded,
+      gridMax: top,
+    };
 
     if (topNet > bestNet || (topNet === bestNet && apply(best, pick).changed !== false)) {
       const next = apply(best, pick);
