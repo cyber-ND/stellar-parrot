@@ -15,7 +15,8 @@
     "divergence": "node src/divergence.mjs",
     "parity": "node src/parity.mjs",
     "leakage": "node src/leakage.mjs",
-    "check": "node src/feeds.mjs mainnet && node src/leakage.mjs && node src/parity.mjs"
+    "check": "node src/feeds.mjs mainnet && node src/leakage.mjs && node src/parity.mjs",
+    "publish": "node src/publish.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0"

@@ -8,11 +8,17 @@
 // testing the mirror against itself.
 
 import { nativeToScVal } from '@stellar/stellar-sdk';
+import { readFileSync } from 'node:fs';
 import { makeServer, simulate } from './feeds.mjs';
 import { evaluate } from './policy.mjs';
 
+// Read the deployed id from disk rather than defaulting to a literal. A
+// hardcoded fallback kept passing 16/16 against a contract that had been
+// replaced two deployments earlier, so the parity proof was about a dead
+// address. The id is written by deploy and is the one thing here that must
+// not be allowed to go stale quietly.
 const CONTRACT = process.env.PARROT_CONTRACT
-  ?? 'CAGKPFYPPZDWTQKCMVSV2GKPBEG3YAQCNMHTXOYHGNYHQVB63ECE3RF5';
+  ?? readFileSync(new URL('../../.contract-id', import.meta.url), 'utf8').trim();
 const NETWORK = 'testnet';
 
 const quoteType = {

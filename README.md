@@ -1,107 +1,188 @@
 # Stellar Parrot
 
-**A price-feed guard for Stellar that measures its feeds instead of trusting constants.**
+A price-oracle guard on Soroban that **derives its own thresholds from how the
+feeds actually behave**, and a contract that refuses to adopt a new policy
+unless the evidence clears a margin.
 
-Lending protocols put a guard in front of every oracle price: reject it if it is
-too old, or if the feeds disagree too much. Those two thresholds are almost
-always typed in by hand. This project measures what the feeds actually do, derives
-the thresholds per feed, and publishes the resulting policy on Stellar, where the
-version history is public and every change is a transaction.
+Most oracle consumers hard-code a staleness limit and a divergence band —
+`300 seconds`, `100 bps` — and never revisit them. Those constants are typed
+once by someone guessing. Stellar Parrot measures the feeds instead, fits the
+thresholds to what it measured, and puts the promotion decision in a contract
+so nobody can wave a bad policy through.
 
-A parrot repeats what it hears. This one learns which voices to trust.
+**Live on Stellar testnet** — `CBRFLFXEXAUXL4SEUU7DD2C3PLBEAHV6JTEYRTGV3H4XRL2DKVKCVSCV`
+
+| what happened | receipt |
+|---|---|
+| seeded with the hand-typed baseline, `net_per_1k = 297` | [`8532df39…`](https://stellar.expert/explorer/testnet/tx/8532df39d5452f13d9e09e969c18b6e479f9a59a46912f7a0115a1942a674453) |
+| learned policy proposed, scored 938, **promoted to v2** | `{"needed":302,"offered":938,"promoted":true}` |
+| a candidate scoring 950 — better, not by enough | [`e5500c88…`](https://stellar.expert/explorer/testnet/tx/e5500c8868e5bdc3f211da271c9670e9f4ef6eb5e68eedbeee5a13cde36c84df) — `refused`, incumbent untouched |
+| a policy with `min_quorum = 0` | `Error(Contract, #5)` — uninstallable |
+
+`stellar contract fetch` the deployed wasm and it is byte-identical to a local
+`stellar contract build`.
 
 ---
 
-## Why hand-typed thresholds are wrong
+## Read this before the numbers
 
-Measured on Stellar **mainnet** on 2026-12-21 by simulated reads. Re-run them
-yourself — `offchain/src/feeds.mjs` and the probes in `docs/` need no key and
-cost nothing.
+**On 21 hours of calm mainnet data, no feed was ever materially wrong.** The
+worst single quote was 32 bps off on XLM against a 50 bps tolerance. On real
+data, accepting everything blindly scores a perfect 1000 and **the guard is
+unnecessary**. That is the honest headline and it is not the one this project
+set out to write.
 
-| What we measured | Value | What it breaks |
-|---|---|---|
-| XLM/USD, reflector-cex vs reflector-dex, 253 shared 5-min buckets over 21.1 h | median **8 bps**, p90 16, p99 25, max 30 | A 10 bps band would reject a large share of an ordinary day; a 100 bps band **never fired once in 21 hours**. Neither number was measured by whoever typed it. |
-| Reflector resolution vs RedStone resolution | **300 s** vs **43 200 s** | 144×. One global staleness rule cannot serve both: 60 s discards every Reflector price, 12 h accepts an 11-hour-old RedStone price. |
-| Reflector CEX `assets()` vs what it serves | 16 advertised, **4 return nothing** (DOT, MATIC, ATOM, DAI) | A guard that medians the advertised list silently averages in a zero. |
-| reflector-dex quoting USDC, its own base asset | **265 buckets, one distinct value, flat for 22 h** | It is the constant 1.0, not a price. It looks like the most reliable feed in the set and carries no information at all. |
+Every figure in which the guard earns its keep comes from **injected faults**,
+labelled simulated wherever it appears. And those figures turn on an assumption
+that deserves its own section:
 
-## How it is split
+### The guard's value depends on how big you think a bad quote is
 
-**Off-chain** (`offchain/`) reads the feeds, records what they do, and derives a
-policy. Reading is free: every call is a simulated read needing no account and
-no key.
+The fault model's jump magnitude was originally hardcoded at 100–1000 bps — and
+100 bps is *exactly* the divergence band being enforced, so every injected
+fault was guaranteed detectable. An outside audit caught it. Parameterised
+properly, across 20 fresh seeds:
 
-**On-chain** (`contracts/guard/`) holds the live policy, enforces it, archives
-every version, and refuses to install a candidate that is not clearly better.
-
-The learner proposes; the contract decides. Nobody approves a promotion, and the
-transaction hash is the receipt.
-
-### The brake
-
-A candidate must beat the incumbent by a margin, not merely tie it. The margin is
-2% of the incumbent's score, floored at 5 and **capped at 250** — uncapped, a
-strong incumbent would demand an impossible improvement and learning would stop.
-
-A refusal is a returned outcome, never an error. Soroban rolls back storage when
-a call errors, which would erase the refusal counter and its event along with it.
-
-## Deployed now — Stellar testnet
-
-| | |
+| injected jump | learned policy beats accept-everything |
 |---|---|
-| Guard contract | [`CAGKPFYPPZDWTQKCMVSV2GKPBEG3YAQCNMHTXOYHGNYHQVB63ECE3RF5`](https://stellar.expert/explorer/testnet/contract/CAGKPFYPPZDWTQKCMVSV2GKPBEG3YAQCNMHTXOYHGNYHQVB63ECE3RF5) |
-| Deploy | [`fc622a61…`](https://stellar.expert/explorer/testnet/tx/fc622a61a6032cad644b28eb25765ee8e0e152df9b7f8e7dc16f2deb4d896948) |
-| Policy v1 installed | [`2c342478…`](https://stellar.expert/explorer/testnet/tx/2c342478d90074a2eb12d4b7755c6a585432cfb5bbbf8ad869430682f0ee0178) |
-| A refused candidate | [`a3c2d3a1…`](https://stellar.expert/explorer/testnet/tx/a3c2d3a1f3ac698d052637d0f2a8844841320028a42f3eb38223d12e2693f7aa) |
+| 51–80 bps | **0 / 20** |
+| 60–100 bps | 1 / 20 |
+| 100–200 bps | 18 / 20 |
+| 100–1000 bps | 18 / 20 |
 
-Policy **v1 is the hand-written baseline** — one 300-second staleness rule for
-every feed, a 100 bps divergence band, quorum of 2. It is on chain so that the
-thing the learner has to beat is public, and so a judge can read the comparison
-rather than take our word for it.
+51–80 bps is still two to three times the measured p99 divergence of 25 bps.
+Against faults that size **this guard is worth nothing**, and the reason is
+structural rather than a bug: with two feeds the served price is their median,
+so a single feed in error by *m* moves the output by *m/2*. A 50 bps tolerance
+therefore only registers harm once one feed is 100 bps out — the same number
+the band screens at. **The median is already a guard.** An explicit band only
+adds something beyond that point.
 
-## How to run
+A reader who believes oracle glitches are usually small should conclude this
+project does not help them. That conclusion is supported by its own data.
 
-Needs Rust with the `wasm32v1-none` target, Stellar CLI 30.x, and Node 22.12+.
+---
 
-```
-cargo test -p stellar-parrot-guard     # 17 tests, no network
-stellar contract build                 # -> target/wasm32v1-none/release/
+## What it does
+
+Two halves.
+
+**On chain** (`contracts/guard`, Rust, 24 tests) holds the live policy: a
+per-feed staleness tolerance, a cross-feed divergence band, and a quorum. Given
+quotes it drops the stale, the non-positive and the future-dated, checks quorum,
+takes the median, and refuses if the survivors disagree by more than the band.
+It also owns `propose`: a candidate replaces the incumbent only if its score
+clears the incumbent's by a margin, and a refusal is a returned verdict, not an
+error — an early version signalled refusal by erroring, and Soroban rolled back
+the refusal counter along with it.
+
+**Off chain** (`offchain/`, Node, no key, no cost) reads four mainnet oracles
+through free RPC simulation, builds a panel of what a consumer would have seen
+at each moment, and fits the thresholds against a scoring rule where serving a
+wrong price costs 20× halting.
+
+## What the data says
+
+Snapshot `sha256:56c4e3b63bd3e1a5` — 1,831 rows, of which **1,562 feed the
+figures**; 269 are `reflector-dex` quoting USDC, its own base asset, a constant
+1.0 that scores perfectly on every naive health signal and carries no
+information. Excluded by `isSelfQuote`.
+
+Measured divergence, re-runnable with `npm run divergence`:
+
+| pair | ticks | median | p90 | p99 | max |
+|---|---|---|---|---|---|
+| reflector-cex vs reflector-dex (XLM) | 1,284 | 8 bps | 17 | 25 | 30 |
+| redstone vs reflector-cex (XLM) | 13 | 6 bps | 13 | 43 | 43 |
+| redstone vs reflector-cex (USDC) | 13 | 0 bps | 0 | 0 | 0 |
+
+Results, baselines beside every figure, in [RESULTS.md](RESULTS.md).
+
+## How to run it
+
+```bash
+cargo test -p stellar-parrot-guard     # 24 contract tests
 cd offchain && npm install
-node src/feeds.mjs mainnet             # verify the registry against live contracts
-node src/collect.mjs backfill mainnet 22
+npm run feeds        # re-read every mainnet feed's own decimals/resolution/base
+npm run divergence   # the table above, from the committed snapshot
+npm run report       # held-out, prequential, every baseline
+npm run leakage      # proves train/test separation, and catches its own cheaters
+npm run parity       # 16 vectors through the LIVE contract and the JS mirror
+npm run publish      # dry run: what would be proposed, and the order check
 ```
 
-`src/feeds.mjs mainnet` re-reads every feed's own `decimals()` and `resolution()`
-and compares them to what this repo claims. It takes no arguments and reads no
-environment, so it passes or fails the same way for everyone.
+`npm run report` reproduces [`docs/report-output.txt`](docs/report-output.txt)
+byte for byte.
 
 ## What is still weak
 
-Honest status as of **2026-12-21**, the day the repo was started.
+**Only the quorum is identified.** Every other threshold sits on a plateau: on
+XLM with faults, 8 values of `reflector-cex max_age` score identically, and so
+do 9 values of the divergence band. The report prints `NOT IDENTIFIED` against
+each one. An earlier version hid this — coordinate ascent from the hand-typed
+seed accepts strict improvements only, so a parameter the data cannot constrain
+kept its initialisation of 100 bps, and that constant was published as a
+learned result on the same page that attacked hand-typed constants.
 
-- **The learner is not written yet.** The contract enforces a policy and refuses
-  bad candidates; nothing yet derives a policy from observations. Policy v1 on
-  chain is hand-written, and its score is recorded as `0` because it has not been
-  measured.
-- **No measured results exist.** No prequential score, no held-out score, no
-  baseline comparison. Nothing in this README claims a result, and nothing will
-  until all three exist side by side.
-- **Learning data is mainnet; enforcement is testnet.** Mainnet feeds carry real
-  traffic, so that is where behaviour is measured. The contract runs on testnet.
-  The two are different networks and we will keep saying so.
-- **Rare failures may not happen in our window.** Eight days of observation may
-  contain no genuine oracle break. The learner fits the *ordinary* behaviour of
-  each feed. Anything involving injected faults will be labelled simulation and
-  never reported as a measured result.
-- **The brake's margin constants are chosen, not derived.** 2%, floor 5, cap 250
-  are judgement calls.
-- **An early claim here was overstated and has been corrected.** The first
-  version of this README read "21 bps apart on a calm day" from a single live
-  three-feed reading. Backfilling 21 hours showed the pairwise cex/dex median is
-  **8 bps**, and that the 21 bps instant sat near the 96th percentile. One
-  sample was not a typical day. The distribution replaced it.
+**The label comes from the feeds being judged.** The reference price is the
+median of the same feeds' own publications in a ±15 min window. There is no
+independent price source anywhere in this repo. So "no feed was materially
+wrong" measures **agreement, not accuracy** — if both Reflector feeds were
+wrong together, nothing here would notice. This is the limitation most likely
+to matter and it is not fixable without a third-party price.
+
+**XLM is two feeds, not three.** RedStone appears in 13 of 1,294 ticks (1.0%)
+and in **zero** ticks of any fit window. The founding argument — Reflector's
+300 s cadence against RedStone's 43,200 s, so one global rule cannot serve both
+— rests on each contract's self-reported `resolution()` and is never exercised
+by a measurement.
+
+**The two XLM feeds are denominated differently.** `reflector-cex` quotes
+XLM/USD, `reflector-dex` quotes XLM/USDC, and the guard medians them with no
+conversion. Over this window USDC/USD sat about 6 bps off par, so part of the
+measured "divergence" is a persistent offset rather than noise, and a USDC
+depeg would read as oracle disagreement.
+
+**1,294 ticks is not 1,294 observations.** The panel ticks every 60 s over feeds
+publishing every 300 s, which is what makes staleness realistic, but it means
+roughly 259 independent five-minute observations per asset. Any precision
+implied by the tick counts is about 5× optimistic.
+
+**On USDC the dumb baseline wins.** With faults the learned policy and
+accept-everything score **identically at 667**; run prequentially,
+accept-everything scores **691 against the learner's 515**. Published because it
+is true.
+
+**The stored score is unverifiable.** `propose` compares the candidate's
+self-reported `net_per_1k` against the incumbent's, and the `evidence` hash is
+stored but never checked. On chain these numbers were computed on different
+windows by whoever submitted them. The margin is a brake, not a proof.
+
+**`propose` requires the admin's signature.** This is not an autonomous loop;
+it is a loop with a human holding the pen.
+
+## Mistakes left on the record
+
+- The fault floor equalling the detection threshold — the whole simulated
+  result rested on it. Found by an outside audit, not by me.
+- The learned band that was never learned, published as a derived result.
+- Ten of twenty mutations to the contract once left all 17 tests green,
+  including deleting `require_auth`. There are 24 tests now and that set is
+  covered.
+- `feeds.mjs` printed ✗ on a mismatch and exited 0. `parity.mjs` never produced
+  a spread exactly equal to the band, so a mirror broken at that boundary
+  passed 15/15. Both checkers have since been shown failing on purpose.
+- `score.mjs` cited `leakage.mjs` as proof that train and test were separated
+  while no such file existed.
+- "Worst admitted error 0 bps" was a default taken over wrong-only ticks. The
+  real worst error on an accepted XLM price is 27 bps.
+- Backfill asked each feed for the price *stamped* at time *t*, so every quote
+  read zero seconds old and the panel could not see staleness — the failure
+  mode this project is about — until the consumer tick was decoupled from the
+  publication interval.
+- A README claim of "21 bps apart on a calm day" came from a single live
+  reading that sat at the 96th percentile of the distribution.
 
 ## Licence
 
-MIT.
+MIT. Built for Stellar Hacks: Full Orbit.

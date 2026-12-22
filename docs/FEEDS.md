@@ -50,17 +50,33 @@ wall clock means something different for each, which is why the policy carries a
 
 Backfilled 2026-12-21: 1,795 rows, 21.1–22.0 h per series, 0 RPC failures.
 
-`|reflector-cex − reflector-dex|` on shared 5-minute buckets, in basis points:
+Pairwise absolute difference on ticks where both feeds had published, in basis points:
 
-| Asset | buckets | median | p90 | p99 | max | over 100 bps |
+Regenerate with `cd offchain && npm run divergence`. These came from an
+uncommitted script before, so the headline table had no artifact behind it.
+
+| Pair | ticks | median | p90 | p99 | max | over 100 bps |
 |---|---|---|---|---|---|---|
-| XLM | 253 | 8 | 16 | 25 | 30 | 0.0% |
-| USDC | 255 | 6 | 6 | 7 | 7 | 0.0% |
+| reflector-cex vs reflector-dex (XLM) | 1,284 | 8 | 17 | 25 | 30 | 0.0% |
+| redstone vs reflector-cex (XLM) | 13 | 6 | 13 | 43 | 43 | 0.0% |
+| redstone vs reflector-dex (XLM) | 13 | 24 | 30 | 42 | 42 | 0.0% |
+| redstone vs reflector-cex (USDC) | 13 | 0 | 0 | 0 | 0 | 0.0% |
+
+An earlier version of this table published a USDC row of 255 buckets, median 6,
+p99 7. That row compared `reflector-cex` against `reflector-dex` quoting USDC —
+which is that contract's own base asset, so the series is the constant 1.0. It
+was not a divergence measurement at all. The real USDC pair has 13 ticks.
+
+The two XLM Reflector feeds are also denominated differently — cex quotes
+XLM/USD, dex quotes XLM/USDC — and the difference above is taken without
+converting. USDC/USD sat about 6 bps off par across this window, so part of this
+"divergence" is a persistent offset rather than noise.
 
 A 100 bps divergence band — the common hand-typed value, and policy v1 here —
 **did not fire once in 21 hours**. It is not protecting anything. A 10 bps band
 would reject a large share of ordinary buckets. The usable band is somewhere
-between, and it differs per asset: XLM's p99 is 25 bps, USDC's is 7.
+between: XLM's p99 is 25 bps. Note that the fitted band is **not identified** on
+this data — nine values from 39 to 500 bps score identically. See RESULTS.md.
 
 Note the measure. The 21 bps quoted from a single live reading was the spread
 across *three* feeds at one instant; the table above is the *pairwise* cex/dex
@@ -70,7 +86,7 @@ typical moment, and quoting it as one was wrong.
 
 ## A feed that is not a feed
 
-`reflector-dex` quoting **USDC** returns 265 buckets with **one** distinct value,
+`reflector-dex` quoting **USDC** returns 269 buckets with **one** distinct value,
 flat across the whole 22 hours. USDC is that contract's base asset, so the series
 is the constant 1.0.
 
@@ -88,7 +104,7 @@ Longest run of identical consecutive prices, as a liveness check:
 | reflector-cex XLM | 2 |
 | reflector-cex BTC, ETH, USDC, EURC | 1 |
 | reflector-dex XLM | 1 |
-| reflector-dex USDC | **265** (the base-asset constant above) |
+| reflector-dex USDC | **269** (the base-asset constant above) |
 
 Reflector CEX updates nearly every bucket. The data is live, not a cached value
 being re-served.
