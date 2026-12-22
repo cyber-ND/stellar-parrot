@@ -5,6 +5,9 @@ node_modules/
 !.env.example
 data/*.jsonl
 !data/snapshot.jsonl
+# the independent reference must ship, or the accuracy figures cannot be
+# reproduced from the repo and the central correction is unverifiable
+!data/independent-*.jsonl
 data/*.json
 !data/.gitkeep
 test_snapshots/
