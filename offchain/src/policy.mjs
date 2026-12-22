@@ -1,0 +1,68 @@
+// A mirror of the on-chain `evaluate`, in BigInt so the arithmetic matches.
+//
+// Every score this project reports is produced by THIS function. If it drifts
+// from the contract, the numbers describe something that was never deployed —
+// so `npm run parity` runs shared vectors through both and demands identical
+// verdicts.
+
+/** Integer division truncating toward zero, as Rust's i128 `/` does. */
+function idiv(a, b) {
+  const q = a / b;
+  return q;
+}
+
+export function median(sortedBig) {
+  const n = sortedBig.length;
+  if (n % 2 === 1) return sortedBig[(n - 1) / 2];
+  const a = sortedBig[n / 2 - 1];
+  const b = sortedBig[n / 2];
+  return idiv(a + b, 2n);
+}
+
+/**
+ * @param policy {{rules: {max_age:number}[], max_divergence_bps:number, min_quorum:number}}
+ * @param quotes [{feed_index:number, price:bigint, timestamp:number}]
+ * @param now    unix seconds
+ */
+export function evaluate(policy, quotes, now) {
+  const fresh = [];
+  for (const q of quotes) {
+    const rule = policy.rules[q.feed_index];
+    if (!rule) continue;                       // feed this policy does not know
+    if (q.price <= 0n) continue;               // advertised but not served
+    if (q.timestamp > now) continue;           // a quote from the future
+    if (now - q.timestamp > rule.max_age) continue;
+    fresh.push(q.price);
+  }
+
+  const used = fresh.length;
+  if (used < policy.min_quorum) {
+    return { accepted: false, price: 0n, reason: 'quorum', used, spread_bps: 0 };
+  }
+
+  const sorted = [...fresh].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const lo = sorted[0];
+  const hi = sorted[sorted.length - 1];
+  const med = median(sorted);
+
+  const spreadBig = idiv((hi - lo) * 10000n, med);
+  const spread_bps = spreadBig > BigInt(0xffffffff) ? 0xffffffff : Number(spreadBig);
+
+  if (spread_bps > policy.max_divergence_bps) {
+    return { accepted: false, price: 0n, reason: 'spread', used, spread_bps };
+  }
+  return { accepted: true, price: med, reason: 'ok', used, spread_bps };
+}
+
+/** The margin the contract demands of a candidate. Mirrors Guard::margin_for. */
+export const MIN_ABS_MARGIN = 5n;
+export const MIN_REL_MARGIN_BPS = 200n;
+export const MAX_REL_MARGIN = 250n;
+
+export function marginFor(incumbentNet) {
+  const n = BigInt(incumbentNet);
+  if (n <= 0n) return MIN_ABS_MARGIN;
+  let rel = idiv(n * MIN_REL_MARGIN_BPS, 10000n);
+  if (rel > MAX_REL_MARGIN) rel = MAX_REL_MARGIN;
+  return rel < MIN_ABS_MARGIN ? MIN_ABS_MARGIN : rel;
+}

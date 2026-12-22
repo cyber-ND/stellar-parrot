@@ -20,21 +20,21 @@ export const NETWORKS = {
 export const FEEDS = {
   mainnet: [
     { id: 'reflector-cex', contract: 'CAFJZQWSED6YAWZU3GWRTOCNPPCGBN32L7QV43XX5LZLFTK6JLN34DLN',
-      decimals: 14, resolution: 300, kind: 'cex', history: true },
+      decimals: 14, resolution: 300, kind: 'cex', history: true, base: 'USD' },
     { id: 'reflector-dex', contract: 'CALI2BYU2JE6WVRUFYTS6MSBNEHGJ35P4AVCZYF3B6QOE3QKOB2PLE6M',
-      decimals: 14, resolution: 300, kind: 'dex', history: true },
+      decimals: 14, resolution: 300, kind: 'dex', history: true, base: 'USDC' },
     { id: 'reflector-fx',  contract: 'CBKGPWGKSKZF52CFHMTRR23TBWTPMRDIYZ4O2P5VS65BMHYH4DXMCJZC',
-      decimals: 14, resolution: 300, kind: 'fx', history: true },
+      decimals: 14, resolution: 300, kind: 'fx', history: true, base: 'USD' },
     { id: 'redstone',      contract: 'CBMGLKUQZVSAIL5CPDDAWSUY7MAKXISHMOZEVLMBUWBMFGHRJSR4WYRF',
-      decimals: 8,  resolution: 43200, kind: 'push', history: false },
+      decimals: 8,  resolution: 43200, kind: 'push', history: false, base: 'USD' },
   ],
   testnet: [
     { id: 'reflector-cex', contract: 'CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63',
-      decimals: 14, resolution: 300, kind: 'cex', history: true },
+      decimals: 14, resolution: 300, kind: 'cex', history: true, base: 'USD' },
     { id: 'reflector-dex', contract: 'CAVLP5DH2GJPZMVO7IJY4CVOD5MWEFTJFVPD2YY2FQXOQHRGHK4D6HLP',
-      decimals: 14, resolution: 300, kind: 'dex', history: true },
+      decimals: 14, resolution: 300, kind: 'dex', history: true, base: 'USDC' },
     { id: 'redstone',      contract: 'CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3',
-      decimals: 8,  resolution: 43200, kind: 'push', history: false },
+      decimals: 8,  resolution: 43200, kind: 'push', history: false, base: 'USD' },
   ],
 };
 
@@ -146,10 +146,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const d = await simulate(server, network, feed.contract, 'decimals');
     const r = await simulate(server, network, feed.contract, 'resolution');
     const a = await simulate(server, network, feed.contract, 'assets');
+    const b = await simulate(server, network, feed.contract, 'base');
     const okD = d.value === feed.decimals, okR = r.value === feed.resolution;
+    // base() returns ['Other','USD'] or ['Stellar', <address>]; match either form.
+    const baseRaw = b.value ? String(b.value[1]) : '';
+    const okB = baseRaw === feed.base || baseRaw === SAC[feed.base];
     console.log(
       `${feed.id.padEnd(14)} decimals ${String(d.value ?? d.error).padEnd(5)}${okD ? '✓' : '✗ EXPECTED ' + feed.decimals}` +
       `  resolution ${String(r.value ?? '-').padEnd(7)}${okR ? '✓' : '✗ EXPECTED ' + feed.resolution}` +
+      `  base ${feed.base.padEnd(5)}${okB ? '✓' : '✗ GOT ' + baseRaw}` +
       `  assets ${a.value ? a.value.length : a.error}`
     );
   }

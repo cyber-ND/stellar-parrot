@@ -1,0 +1,115 @@
+// Every number this project publishes, and the label that belongs to it.
+//
+//   in-sample     fitted and scored on the same ticks. A ceiling, not a result.
+//   held out      fitted on the first half, frozen, scored on the second.
+//   prequential   refitted as time passes; each tick judged by the policy that
+//                 was live when it arrived. This is what the system did.
+//
+// Baselines sit beside every figure, including when they win.
+
+import { loadRows, buildPanel, usableAssets } from './dataset.mjs';
+import { buildReference, scorePolicy, acceptEverything, handTyped, DEFAULTS } from './score.mjs';
+import { injectFaults } from './faults.mjs';
+import { evaluate } from './policy.mjs';
+import { fit } from './learn.mjs';
+
+const FIT_SEED = 11, SCORE_SEED = 97;   // faults fitted on are never the faults scored on
+
+function pol(p) {
+  return `ages=[${p.rules.map((r) => r.max_age).join(',')}]s div=${p.max_divergence_bps}bps quorum=${p.min_quorum}`;
+}
+function line(label, s) {
+  return `${label.padEnd(26)} net=${String(s.net).padStart(6)}  usable=${String(s.usable).padStart(5)} wrong=${String(s.wrong).padStart(4)} halt=${String(s.halt).padStart(5)}`;
+}
+
+function concentration(detail) {
+  const byReason = {}, byErr = [];
+  for (const d of detail) {
+    if (d.outcome === 'halt') byReason[d.reason] = (byReason[d.reason] ?? 0) + 1;
+    if (d.outcome === 'wrong') byErr.push(d.errBps);
+  }
+  return { byReason, worstErr: byErr.length ? Math.max(...byErr) : 0 };
+}
+
+const { rows } = loadRows();
+const assets = usableAssets(rows);
+
+console.log('STELLAR PARROT — measurement');
+console.log(`tolerance ${DEFAULTS.tolBps}bps · wrong costs ${DEFAULTS.K}× a halt · reference ±${DEFAULTS.windowSec / 60}min`);
+console.log(`fault seeds: fit=${FIT_SEED} score=${SCORE_SEED} (different, deliberately)\n`);
+
+for (const { asset } of assets) {
+  const { panel, feeds } = buildPanel(rows, asset);
+  if (panel.length < 200) { console.log(`${asset}: ${panel.length} ticks, too few to split — skipped\n`); continue; }
+  const refAt = buildReference(rows, asset);
+  // Embargo. The reference is a CENTRED window, so a tick near the split has a
+  // label built partly from the other side. Drop a window's worth of ticks
+  // between the halves so no fitted tick shares evidence with a scored one.
+  const tickSec = panel.length > 1 ? panel[1].bucket - panel[0].bucket : 60;
+  const embargo = Math.ceil(DEFAULTS.windowSec / tickSec);
+  const half = Math.floor(panel.length / 2);
+  const first = panel.slice(0, Math.max(1, half - embargo)), second = panel.slice(half + embargo);
+
+  console.log(`${'='.repeat(78)}\n${asset} — ${panel.length} ticks, feeds: ${feeds.join(', ')}`);
+  console.log(`fit ${first.length} ticks · embargo ${embargo * 2} ticks (${(embargo * 2 * tickSec / 60).toFixed(0)}min) · score ${second.length} ticks\n`);
+
+  // ---------- real data only ----------
+  console.log('REAL DATA ONLY (measured)');
+  const fitReal = fit(first, feeds, refAt);
+  console.log(`  learned on first half: ${pol(fitReal.policy)}`);
+  console.log('  ' + line('learned, held out', scorePolicy(fitReal.policy, second, refAt, evaluate)));
+  console.log('  ' + line('hand-typed v1, held out', scorePolicy(handTyped(feeds.length), second, refAt, evaluate)));
+  console.log('  ' + line('accept everything, held out', scorePolicy(acceptEverything(feeds.length), second, refAt, evaluate)));
+  const inSample = scorePolicy(fitReal.policy, first, refAt, evaluate);
+  console.log('  ' + line('learned, IN-SAMPLE', inSample) + '   <- a ceiling, not a result');
+
+  // ---------- with simulated faults ----------
+  console.log('\nWITH INJECTED FAULTS (simulated, not measured)');
+  const fitPanel = injectFaults(first, feeds, { seed: FIT_SEED }).panel;
+  const scored = injectFaults(second, feeds, { seed: SCORE_SEED });
+  console.log(`  ${scored.episodes.length} fault episodes in the scoring half: ` +
+    Object.entries(scored.episodes.reduce((a, e) => ({ ...a, [e.kind]: (a[e.kind] ?? 0) + 1 }), {}))
+      .map(([k, v]) => `${k}×${v}`).join(' '));
+
+  const fitFault = fit(fitPanel, feeds, refAt);
+  console.log(`  learned on faulted first half: ${pol(fitFault.policy)}`);
+  const sLearned = scorePolicy(fitFault.policy, scored.panel, refAt, evaluate);
+  const sHand = scorePolicy(handTyped(feeds.length), scored.panel, refAt, evaluate);
+  const sAll = scorePolicy(acceptEverything(feeds.length), scored.panel, refAt, evaluate);
+  console.log('  ' + line('learned, held out', sLearned));
+  console.log('  ' + line('hand-typed v1, held out', sHand));
+  console.log('  ' + line('accept everything, held out', sAll));
+
+  const c = concentration(sLearned.detail);
+  console.log(`  concentration: halts by reason ${JSON.stringify(c.byReason)}, worst admitted error ${c.worstErr}bps`);
+
+  // ---------- prequential ----------
+  console.log('\nPREQUENTIAL (what it would have done, faults on, simulated)');
+  const CHUNK = 120, WARM = 300;
+  let live = handTyped(feeds.length);
+  let u = 0, w = 0, h = 0, refits = 0, promotions = 0;
+  const faulted = injectFaults(panel, feeds, { seed: SCORE_SEED }).panel;
+
+  for (let start = WARM; start < faulted.length; start += CHUNK) {
+    const chunk = faulted.slice(start, start + CHUNK);
+    if (!chunk.length) break;
+    const s = scorePolicy(live, chunk, refAt, evaluate);   // judged by the policy in force
+    u += s.usable; w += s.wrong; h += s.halt;
+
+    // Only the past, minus an embargo: the newest ticks have labels that reach
+    // forward into the chunk we are about to score.
+    const history = faulted.slice(0, Math.max(1, start - Math.ceil(DEFAULTS.windowSec / 60)));
+    const cand = fit(history, feeds, refAt);
+    refits++;
+    const liveNet = scorePolicy(live, history, refAt, evaluate).net;
+    const margin = Math.max(5, Math.min(250, Math.round(liveNet * 0.02)));
+    if (cand.net >= liveNet + margin) { live = cand.policy; promotions++; }
+  }
+  const ticks = u + w + h;
+  const preqNet = ticks ? Math.round(((u - DEFAULTS.K * w - DEFAULTS.H * h) * 1000) / ticks) : 0;
+  console.log(`  ${refits} refits, ${promotions} promotions accepted by the margin rule`);
+  console.log('  ' + line('learned, prequential', { net: preqNet, usable: u, wrong: w, halt: h }));
+  console.log('  ' + line('hand-typed, same ticks', scorePolicy(handTyped(feeds.length), faulted.slice(WARM), refAt, evaluate)));
+  console.log('  ' + line('accept everything, same', scorePolicy(acceptEverything(feeds.length), faulted.slice(WARM), refAt, evaluate)));
+  console.log(`  final live policy: ${pol(live)}\n`);
+}

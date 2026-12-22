@@ -1,0 +1,112 @@
+// What the guard is for, written as a number.
+//
+// A lending protocol consumes one price per tick. Three things can happen:
+//
+//   usable  a price within tolerance of what the market was actually doing
+//   wrong   a price materially off — the expensive case, bad liquidations
+//   halt    no price at all — the market stops; costly, but not ruinous
+//
+// net per 1,000 ticks = (usable − K·wrong − H·halt) · 1000 / ticks
+//
+// K and H are the trade-off, stated rather than buried: admitting one wrong
+// price is assumed K times worse than one halt. Both are dials, and every
+// published figure says which values produced it.
+
+export const DEFAULTS = {
+  tolBps: 50,   // beyond this, a served price is materially wrong
+  K: 20,        // cost of serving a wrong price
+  H: 1,         // cost of serving nothing
+  windowSec: 900, // half-width of the centred reference window
+  minRefObs: 2,   // publications needed before we claim to know the truth
+};
+
+/**
+ * What the market was actually doing at time t.
+ *
+ * Built from quotes a feed genuinely PUBLISHED near t — never from a value
+ * carried forward. A stale quote must not help define the truth it is about to
+ * be judged against.
+ *
+ * This window looks forward as well as back. That is legitimate for a label and
+ * illegitimate for a feature: the guard never sees it. `leakage.mjs` is what
+ * proves the separation held.
+ */
+export function buildReference(rows, asset, opts = {}) {
+  const { windowSec, minRefObs } = { ...DEFAULTS, ...opts };
+  const pubs = rows
+    .filter((r) => r.asset === asset)
+    .map((r) => ({ t: r.feed_ts, v: r.norm }))
+    .sort((a, b) => a.t - b.t);
+
+  return function referenceAt(t) {
+    const lo = t - windowSec, hi = t + windowSec;
+    const vals = [];
+    for (const p of pubs) {
+      if (p.t < lo) continue;
+      if (p.t > hi) break;
+      vals.push(p.v);
+    }
+    if (vals.length < minRefObs) return null;
+    vals.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const n = vals.length;
+    return n % 2 ? vals[(n - 1) / 2] : (vals[n / 2 - 1] + vals[n / 2]) / 2n;
+  };
+}
+
+export function errBps(price, ref) {
+  if (ref === 0n) return Infinity;
+  const d = price > ref ? price - ref : ref - price;
+  return Number((d * 10000n) / ref);
+}
+
+/**
+ * Score a policy over a panel. `evaluateFn` is injected so the same scorer can
+ * run the mirror or anything else that implements the interface.
+ */
+export function scorePolicy(policy, panel, referenceAt, evaluateFn, opts = {}) {
+  const { tolBps, K, H } = { ...DEFAULTS, ...opts };
+  let usable = 0, wrong = 0, halt = 0, unscorable = 0;
+  const detail = [];
+
+  for (const row of panel) {
+    const ref = referenceAt(row.bucket);
+    if (ref === null) { unscorable++; continue; }
+
+    const v = evaluateFn(policy, row.quotes, row.bucket);
+    if (!v.accepted) {
+      halt++;
+      detail.push({ bucket: row.bucket, outcome: 'halt', reason: v.reason, used: v.used });
+      continue;
+    }
+    const e = errBps(v.price, ref);
+    if (e > tolBps) {
+      wrong++;
+      detail.push({ bucket: row.bucket, outcome: 'wrong', errBps: e, used: v.used, spread: v.spread_bps });
+    } else {
+      usable++;
+      detail.push({ bucket: row.bucket, outcome: 'usable', errBps: e, used: v.used });
+    }
+  }
+
+  const ticks = usable + wrong + halt;
+  const net = ticks ? Math.round(((usable - K * wrong - H * halt) * 1000) / ticks) : 0;
+  return { net, usable, wrong, halt, unscorable, ticks, detail };
+}
+
+/** Accept anything that exists: the degenerate policy, and a necessary yardstick. */
+export function acceptEverything(nFeeds) {
+  return {
+    rules: Array.from({ length: nFeeds }, () => ({ max_age: 10 ** 9 })),
+    max_divergence_bps: 10 ** 9,
+    min_quorum: 1,
+  };
+}
+
+/** The hand-typed guard this project exists to argue with. Policy v1 on chain. */
+export function handTyped(nFeeds) {
+  return {
+    rules: Array.from({ length: nFeeds }, () => ({ max_age: 300 })),
+    max_divergence_bps: 100,
+    min_quorum: 2,
+  };
+}
