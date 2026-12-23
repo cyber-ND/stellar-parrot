@@ -17,7 +17,7 @@
     "leakage": "node src/leakage.mjs",
     "check": "npm run test && npm run mutants && node src/leakage.mjs && node src/feeds.mjs mainnet && node src/parity.mjs",
     "publish": "node src/publish.mjs",
-    "test": "node --test test/units.test.mjs",
+    "test": "node --test test/",
     "mutants": "node test/mutants.mjs",
     "site": "node src/serve.mjs",
     "curve": "node src/curve.mjs",

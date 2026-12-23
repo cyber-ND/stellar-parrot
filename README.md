@@ -95,7 +95,7 @@ project does not help them. That conclusion is supported by its own data.
 
 Two halves.
 
-**On chain** (`contracts/guard`, Rust, 24 tests) holds the live policy: a
+**On chain** (`contracts/guard`, Rust, 25 tests) holds the live policy: a
 per-feed staleness tolerance, a cross-feed divergence band, and a quorum. Given
 quotes it drops the stale, the non-positive and the future-dated, checks quorum,
 takes the median, and refuses if the survivors disagree by more than the band.
@@ -152,8 +152,8 @@ npm run divergence   # the table above, from the committed snapshot
 npm run report       # held-out, prequential, every baseline
 npm run leakage      # proves train/test separation, and catches its own cheaters
 npm run parity       # 16 vectors through the LIVE contract and the JS mirror
-npm run test         # 16 unit tests over the code that produces the numbers
-npm run mutants      # breaks the pipeline 10 ways, demands the tests notice
+npm run test         # 29 unit tests over the code that produces the numbers
+npm run mutants      # breaks the pipeline 21 ways, demands the tests notice
 npm run publish      # dry run: what would be proposed, and the order check
 npm run curve        # regenerate docs/curve.json
 npm run site         # serve the front page
@@ -229,7 +229,7 @@ it is a loop with a human holding the pen.
   result rested on it. Found by an outside audit, not by me.
 - The learned band that was never learned, published as a derived result.
 - Ten of twenty mutations to the contract once left all 17 tests green,
-  including deleting `require_auth`. There are 24 tests now and that set is
+  including deleting `require_auth`. There are 25 tests now and that set is
   covered.
 - `feeds.mjs` printed ✗ on a mismatch and exited 0. `parity.mjs` never produced
   a spread exactly equal to the band, so a mirror broken at that boundary
