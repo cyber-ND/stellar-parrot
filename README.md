@@ -152,7 +152,7 @@ project does not help them. That conclusion is supported by its own data.
 
 Two halves.
 
-**On chain** (`contracts/guard`, Rust, 28 tests) holds the live policy: a
+**On chain** (`contracts/guard`, Rust, 37 tests) holds the live policy: a
 per-feed staleness tolerance, a cross-feed divergence band, and a quorum. Given
 quotes it drops the stale, the non-positive and the future-dated, checks quorum,
 takes the median, and refuses if the survivors disagree by more than the band.
@@ -219,7 +219,7 @@ git clone https://github.com/cyber-ND/stellar-parrot && cd stellar-parrot/offcha
 ```
 
 That runs the unit tests, the mutation tests, the leakage proof, a live re-read
-of every mainnet feed's own metadata, and 16 parity vectors through the
+of every mainnet feed's own metadata, and 21 parity vectors through the
 **deployed** contract and the JS mirror. It needs network, because three of
 those five steps read live contracts. It exits non-zero if any of them fails.
 
@@ -243,7 +243,7 @@ npm run site          # http://localhost:8411   (PORT=8477 npm run site to move 
 The contract tests (from the repo root, not `offchain/`):
 
 ```bash
-cargo test -p stellar-parrot-guard     # 28 tests
+cargo test -p stellar-parrot-guard     # 37 tests
 ```
 
 Everything else:
@@ -252,7 +252,7 @@ Everything else:
 npm run feeds        # re-read every mainnet feed's own decimals/resolution/base
 npm run divergence   # the table above, from the committed snapshot
 npm run leakage      # proves train/test separation, and catches its own cheaters
-npm run parity       # 16 vectors through the LIVE contract and the JS mirror
+npm run parity       # 21 vectors through the LIVE contract and the JS mirror
 npm run test         # 34 unit tests over the code that produces the numbers
 npm run mutants      # breaks the pipeline 27 ways, demands the tests notice
 npm run accuracy     # grade the feeds against exchange spot they do not produce
@@ -457,7 +457,7 @@ From the fourth review round, which was the worst:
   result rested on it. Found by an outside audit, not by me.
 - The learned band that was never learned, published as a derived result.
 - Ten of twenty mutations to the contract once left all 17 tests green,
-  including deleting `require_auth`. There are 28 tests now and that set is
+  including deleting `require_auth`. There are 37 tests now and that set is
   covered.
 - `feeds.mjs` printed ✗ on a mismatch and exited 0. `parity.mjs` never produced
   a spread exactly equal to the band, so a mirror broken at that boundary
