@@ -13,3 +13,4 @@ data/*.json
 test_snapshots/
 .DS_Store
 data/poll.log
+SUBMISSION.md
