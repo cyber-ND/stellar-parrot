@@ -1,23 +1,24 @@
-contract CCPDEX3LWTZNTA6NERVHFJBTG36N4EM5R47KGCPTCQGGDHRVWZCZ6ON3
+contract CBGOWMXPF6QKOKS3KT4R5VMU2CLMKBDABQDSS52LJPIOLV43U2Q3Y4AE
 on-chain rule order : reflector-cex, reflector-dex
 off-chain panel order: reflector-cex, reflector-dex
 order check: PASS — rule i means the same feed on both sides
 
-candidate: reflector-cex=3480s reflector-dex=1860s div=100bps quorum=1
-  held-out net_per_1k = 940 (hand-typed on the same ticks: 313)
+candidate: reflector-cex=3480s reflector-dex=1860s div=520bps quorum=1 jump=84bps
+  held-out net_per_1k = 739 (hand-typed on the same ticks: 313)
   NOTE: this score comes from the fault-injected evaluation. On unfaulted
   mainnet data every policy ties at 1000, so a real-data score cannot rank them.
   reflector-cex max_age    3480  NOT IDENTIFIED (15 values tie)
   reflector-dex max_age    1860  NOT IDENTIFIED (16 values tie)
-  divergence               100  NOT IDENTIFIED (2 values tie)
+  divergence               520  NOT IDENTIFIED (10 values tie)
   quorum                   1  uniquely best
+  jump                     84  NOT IDENTIFIED (7 values tie)
 
-incumbent v2 scores 940; the margin rule needs 958.
-  940 < 958: the contract WILL REFUSE this, and the incumbent stays.
+incumbent v2 scores 739; the margin rule needs 753.
+  739 < 753: the contract WILL REFUSE this, and the incumbent stays.
   The candidate IS the live policy — same rules, same band, same quorum. A
   policy cannot clear a margin over itself, so a steady state looks like a
   refusal here. That is the brake working, not a disagreement.
 
 dry run. re-run with --send to submit:
 
-{"version":0,"rules":[{"feed":"CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63","max_age":3480,"decimals":14},{"feed":"CAVLP5DH2GJPZMVO7IJY4CVOD5MWEFTJFVPD2YY2FQXOQHRGHK4D6HLP","max_age":1860,"decimals":14}],"max_divergence_bps":100,"min_quorum":1,"published_at":0,"evidence":"0000000000000000000000000000000000000000000000000000000000000000","net_per_1k":"940"}
+{"version":0,"rules":[{"feed":"CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63","max_age":3480,"decimals":14},{"feed":"CAVLP5DH2GJPZMVO7IJY4CVOD5MWEFTJFVPD2YY2FQXOQHRGHK4D6HLP","max_age":1860,"decimals":14}],"max_divergence_bps":520,"min_quorum":1,"max_jump_bps":84,"published_at":0,"evidence":"0000000000000000000000000000000000000000000000000000000000000000","net_per_1k":"739"}

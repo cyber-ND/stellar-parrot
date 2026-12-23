@@ -44,6 +44,7 @@ pub enum GuardError {
     UnknownVersion = 4,
     BadQuorum = 5,
     ScoreOutOfRange = 6,
+    BadJump = 7,
 }
 
 /// The asset identifier a SEP-40 oracle expects. Must match the feed's own
@@ -88,6 +89,18 @@ pub struct Policy {
     pub max_divergence_bps: u32,
     /// How many feeds must be fresh before any price is accepted.
     pub min_quorum: u32,
+    /// How far the accepted price may move from the last one this guard
+    /// accepted, in basis points.
+    ///
+    /// This is the only rule here that looks at TIME rather than across feeds.
+    /// A divergence band compares feeds to each other, so it is blind to a
+    /// move they make together — and blind entirely when the quorum is 1 and
+    /// there is nothing to compare. Found missing by an outside reviewer.
+    ///
+    /// Set it to a large value (as `max_divergence_bps` is set to 10^9) to
+    /// disable it. Zero is not installable: it would refuse every price after
+    /// the first.
+    pub max_jump_bps: u32,
     pub published_at: u64,
     /// Hash of the observation window that produced this policy.
     pub evidence: BytesN<32>,
@@ -111,7 +124,7 @@ pub struct Verdict {
     pub accepted: bool,
     /// Median of the quotes that survived. Zero when rejected.
     pub price: i128,
-    /// `ok`, `quorum`, or `spread`.
+    /// `ok`, `quorum`, `spread`, or `jump`.
     pub reason: Symbol,
     /// How many quotes survived the per-feed freshness rules.
     pub used: u32,
@@ -143,6 +156,10 @@ pub enum DataKey {
     Admin,
     Current,
     Archive(u32),
+    /// The last price this guard ACCEPTED for an asset, and when. Written only
+    /// by `read`, and only on acceptance: a refused price must not become the
+    /// reference that justifies the next one.
+    Last(Asset),
     Refusals,
 }
 
@@ -161,6 +178,7 @@ impl Guard {
             return Err(GuardError::NoRules);
         }
         check_quorum(&seed)?;
+        check_jump(&seed)?;
         if seed.net_per_1k > MAX_NET_PER_1K {
             return Err(GuardError::ScoreOutOfRange);
         }
@@ -240,6 +258,7 @@ impl Guard {
             return Err(GuardError::NoRules);
         }
         check_quorum(&candidate)?;
+        check_jump(&candidate)?;
         if candidate.net_per_1k > MAX_NET_PER_1K {
             return Err(GuardError::ScoreOutOfRange);
         }
@@ -310,7 +329,39 @@ impl Guard {
             .instance()
             .get(&DataKey::Current)
             .ok_or(GuardError::NotInitialised)?;
-        Ok(Self::judge(&env, &policy, &quotes, now))
+        // No history: the jump guard needs a previous accepted price and this
+        // entry point is stateless by design. `evaluate_since` supplies one.
+        Ok(Self::judge(&env, &policy, &quotes, now, 0, 0))
+    }
+
+    /// `evaluate`, plus the jump guard, with the previous accepted reading
+    /// passed in rather than read from storage.
+    ///
+    /// Pure, so a vector suite can exercise the whole rule — including the
+    /// time-dependent part — without the contract's state getting in the way.
+    /// `last_price = 0` means no history and skips the jump check.
+    pub fn evaluate_since(
+        env: Env,
+        quotes: Vec<Quote>,
+        now: u64,
+        last_price: i128,
+        last_ts: u64,
+    ) -> Result<Verdict, GuardError> {
+        let policy: Policy = env
+            .storage()
+            .instance()
+            .get(&DataKey::Current)
+            .ok_or(GuardError::NotInitialised)?;
+        Ok(Self::judge(&env, &policy, &quotes, now, last_price, last_ts))
+    }
+
+    /// The last price this guard accepted for an asset, and when it did.
+    /// Zeroes if it has never accepted one.
+    pub fn last_seen(env: Env, asset: Asset) -> PriceData {
+        env.storage()
+            .instance()
+            .get(&DataKey::Last(asset))
+            .unwrap_or(PriceData { price: 0, timestamp: 0 })
     }
 
     /// Apply the live policy to prices this contract fetches ITSELF, at the
@@ -361,12 +412,37 @@ impl Guard {
             });
         }
 
-        Ok(Self::judge(&env, &policy, &quotes, now))
+        let last: PriceData = env
+            .storage()
+            .instance()
+            .get(&DataKey::Last(asset.clone()))
+            .unwrap_or(PriceData { price: 0, timestamp: 0 });
+
+        let verdict = Self::judge(&env, &policy, &quotes, now, last.price, last.timestamp);
+
+        // Only an ACCEPTED price becomes the reference for the next one. If a
+        // refused price updated it, an attacker's rejected reading would move
+        // the goalposts for the reading after it, and a sequence of refused
+        // steps would walk the guard anywhere it liked.
+        if verdict.accepted {
+            env.storage().instance().set(
+                &DataKey::Last(asset),
+                &PriceData { price: verdict.price, timestamp: now },
+            );
+        }
+        Ok(verdict)
     }
 
-    /// The acceptance rule itself, shared by both entry points so there is one
+    /// The acceptance rule itself, shared by every entry point so there is one
     /// implementation to audit and one for the off-chain mirror to match.
-    fn judge(env: &Env, policy: &Policy, quotes: &Vec<Quote>, now: u64) -> Verdict {
+    fn judge(
+        env: &Env,
+        policy: &Policy,
+        quotes: &Vec<Quote>,
+        now: u64,
+        last_price: i128,
+        last_ts: u64,
+    ) -> Verdict {
         let env = env.clone();
         let mut fresh: Vec<i128> = Vec::new(&env);
         let mut seen: Vec<u32> = Vec::new(&env);
@@ -441,6 +517,52 @@ impl Guard {
             };
         }
 
+        // ---- the jump guard -------------------------------------------
+        // Everything above compares feeds to each other. This compares the
+        // answer to the last answer, which is the only check that survives a
+        // quorum of one.
+        if last_price > 0 && now >= last_ts {
+            let elapsed = now - last_ts;
+            // A reference older than the most permissive freshness rule in
+            // this policy is not a reference. Past that the check is skipped
+            // rather than enforced, and the price is accepted.
+            //
+            // That is a deliberate unwedging valve and it is also the hole in
+            // this design: a guard that refuses long enough eventually runs
+            // its own reference out of date and then accepts what it was
+            // refusing. Stated here because it is not obvious from the code.
+            let mut horizon: u64 = 0;
+            for r in policy.rules.iter() {
+                if r.max_age > horizon {
+                    horizon = r.max_age;
+                }
+            }
+            if elapsed <= horizon {
+                let delta = if median > last_price {
+                    median - last_price
+                } else {
+                    last_price - median
+                };
+                // Rounded, not truncated, exactly as the spread is: truncating
+                // let a 99.6 bps move read as 99 and slip under a 100 bps bound.
+                let move_bps_i = (delta.saturating_mul(20_000) / last_price + 1) / 2;
+                let move_bps = if move_bps_i > u32::MAX as i128 {
+                    u32::MAX
+                } else {
+                    move_bps_i as u32
+                };
+                if move_bps > policy.max_jump_bps {
+                    return Verdict {
+                        accepted: false,
+                        price: 0,
+                        reason: symbol_short!("jump"),
+                        used,
+                        spread_bps,
+                    };
+                }
+            }
+        }
+
         Verdict {
             accepted: true,
             price: median,
@@ -484,6 +606,16 @@ fn normalise(price: i128, decimals: u32) -> Option<i128> {
 /// indexes an empty vector — a permanent trap, reachable by one bad `init` or
 /// one promoted policy. A quorum larger than the rule set can never be met, so
 /// the guard would reject for ever. Neither may be installed.
+fn check_jump(p: &Policy) -> Result<(), GuardError> {
+    // Zero would refuse every price after the first one, for ever: the guard
+    // would accept a single reading and then halt the market permanently. Same
+    // class of defect as `min_quorum = 0`, so it is barred the same way.
+    if p.max_jump_bps == 0 {
+        return Err(GuardError::BadJump);
+    }
+    Ok(())
+}
+
 fn check_quorum(p: &Policy) -> Result<(), GuardError> {
     if p.min_quorum == 0 || p.min_quorum > p.rules.len() {
         return Err(GuardError::BadQuorum);

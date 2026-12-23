@@ -158,3 +158,67 @@ test('the JS mirror enforces the score bound, it does not merely declare it', ()
   assert.equal(scoreInRange(-1001), false);
   assert.equal(scoreInRange(2n ** 100n), false, 'the i128::MAX freeze must not pass the mirror either');
 });
+
+// --- the jump guard --------------------------------------------------------
+// Finding 4 of the outside review. These mirror the contract tests one for
+// one, because this file is what the published numbers are computed with.
+
+test('the jump guard refuses a move beyond the bound, in either direction', () => {
+  const pol = { rules: [{ max_age: 600 }], max_divergence_bps: 1e9, min_quorum: 1, max_jump_bps: 100 };
+  const now = 1_000_000;
+  const last = { price: 10_000_000_000_000n, timestamp: now - 60 };
+
+  const spike = [{ feed_index: 0, price: 1_000_000_000_000_000n, timestamp: now - 60 }];
+  assert.equal(evaluate(pol, spike, now, last).reason, 'jump');
+
+  const collapse = [{ feed_index: 0, price: 100_000_000_000n, timestamp: now - 60 }];
+  assert.equal(evaluate(pol, collapse, now, last).reason, 'jump');
+
+  const ordinary = [{ feed_index: 0, price: 10_041_000_000_000n, timestamp: now - 60 }];
+  assert.equal(evaluate(pol, ordinary, now, last).accepted, true, '41 bps is a real XLM move');
+});
+
+test('with no history there is nothing to judge a jump against', () => {
+  const pol = { rules: [{ max_age: 600 }], max_divergence_bps: 1e9, min_quorum: 1, max_jump_bps: 100 };
+  const now = 1_000_000;
+  const spike = [{ feed_index: 0, price: 1_000_000_000_000_000n, timestamp: now - 60 }];
+  assert.equal(evaluate(pol, spike, now, null).accepted, true);
+});
+
+test('the jump boundary is exact and rounds rather than truncates', () => {
+  const pol = { rules: [{ max_age: 600 }], max_divergence_bps: 1e9, min_quorum: 1, max_jump_bps: 100 };
+  const now = 1_000_000;
+  const last = { price: 10_000_000_000_000n, timestamp: now - 60 };
+  const at = (p) => evaluate(pol, [{ feed_index: 0, price: p, timestamp: now - 60 }], now, last).accepted;
+
+  assert.equal(at(10_100_000_000_000n), true, 'exactly 100 bps is inside');
+  assert.equal(at(10_101_000_000_000n), false, '101 bps is outside');
+  assert.equal(at(10_100_500_000_000n), false, '100.5 bps rounds to 101, it does not truncate to 100');
+});
+
+test('a reference older than the most permissive max_age is not a reference', () => {
+  const pol = { rules: [{ max_age: 600 }, { max_age: 300 }], max_divergence_bps: 1e9, min_quorum: 1, max_jump_bps: 100 };
+  const now = 1_000_000;
+  const spike = [{ feed_index: 0, price: 1_000_000_000_000_000n, timestamp: now - 60 }];
+
+  assert.equal(evaluate(pol, spike, now, { price: 10_000_000_000_000n, timestamp: now - 600 }).accepted, false);
+  // One second past the horizon the guard stops enforcing. This is the valve
+  // that stops a permanent halt, and it is also the way through the guard.
+  assert.equal(evaluate(pol, spike, now, { price: 10_000_000_000_000n, timestamp: now - 601 }).accepted, true);
+});
+
+test('scorePolicy carries the accepted price forward, and refused ones do not count', () => {
+  // Three ticks: a normal price, a 100x spike, then back to normal. The spike
+  // must be refused AND must not become the reference, so tick three is fine.
+  const pol = { rules: [{ max_age: 600 }], max_divergence_bps: 1e9, min_quorum: 1, max_jump_bps: 100 };
+  const base = 10_000_000_000_000n;
+  const panel = [
+    { bucket: 1000, quotes: [{ feed_index: 0, price: base, timestamp: 1000 }] },
+    { bucket: 1060, quotes: [{ feed_index: 0, price: base * 100n, timestamp: 1060 }] },
+    { bucket: 1120, quotes: [{ feed_index: 0, price: base, timestamp: 1120 }] },
+  ];
+  const r = scorePolicy(pol, panel, () => base, evaluate);
+  assert.equal(r.halt, 1, 'the spike is refused');
+  assert.equal(r.usable, 2, 'and the tick after it is judged against the price before the spike');
+  assert.equal(r.detail[1].reason, 'jump');
+});

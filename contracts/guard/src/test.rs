@@ -4,6 +4,9 @@ use super::*;
 use soroban_sdk::{testutils::Address as _, testutils::Ledger as _, Address, BytesN, Env, Vec};
 
 const HOUR: u64 = 3600;
+/// Large enough to disable the jump guard, the way `max_divergence_bps` is set
+/// to 10^9 to disable the band. Tests that mean to exercise it say so.
+const JUMP_OFF: u32 = 1_000_000_000;
 
 fn setup(env: &Env, max_div_bps: u32, quorum: u32, net: i128) -> (GuardClient<'static>, Address) {
     let id = env.register(Guard, ());
@@ -22,6 +25,7 @@ fn setup(env: &Env, max_div_bps: u32, quorum: u32, net: i128) -> (GuardClient<'s
         rules,
         max_divergence_bps: max_div_bps,
         min_quorum: quorum,
+        max_jump_bps: JUMP_OFF,
         published_at: 0,
         evidence: BytesN::from_array(env, &[0u8; 32]),
         net_per_1k: net,
@@ -299,7 +303,7 @@ fn quorum_zero_must_not_be_installable() {
     let mut rules: Vec<FeedRule> = Vec::new(&env);
     rules.push_back(FeedRule { feed: Address::generate(&env), max_age: 600, decimals: 14 });
     let seed = Policy {
-        version: 0, rules, max_divergence_bps: 100, min_quorum: 0, published_at: 0,
+        version: 0, rules, max_divergence_bps: 100, min_quorum: 0, published_at: 0, max_jump_bps: JUMP_OFF,
         evidence: BytesN::from_array(&env, &[0u8; 32]), net_per_1k: 100,
     };
     assert_eq!(client.try_init(&admin, &seed), Err(Ok(GuardError::BadQuorum)));
@@ -420,7 +424,7 @@ fn init_requires_the_admin_to_sign() {
     let mut rules: Vec<FeedRule> = Vec::new(&env);
     rules.push_back(FeedRule { feed: Address::generate(&env), max_age: 600, decimals: 14 });
     let seed = Policy {
-        version: 0, rules, max_divergence_bps: 100, min_quorum: 1, published_at: 0,
+        version: 0, rules, max_divergence_bps: 100, min_quorum: 1, published_at: 0, max_jump_bps: JUMP_OFF,
         evidence: BytesN::from_array(&env, &[0u8; 32]), net_per_1k: 100,
     };
     // auths NOT mocked
@@ -445,7 +449,7 @@ fn a_quorum_larger_than_the_rule_set_must_not_be_installable() {
     rules.push_back(FeedRule { feed: Address::generate(&env), max_age: 600, decimals: 14 });
     rules.push_back(FeedRule { feed: Address::generate(&env), max_age: 600, decimals: 14 });
     let seed = Policy {
-        version: 0, rules, max_divergence_bps: 100, min_quorum: 3, published_at: 0,
+        version: 0, rules, max_divergence_bps: 100, min_quorum: 3, published_at: 0, max_jump_bps: JUMP_OFF,
         evidence: BytesN::from_array(&env, &[0u8; 32]), net_per_1k: 100,
     };
     env.mock_all_auths();
@@ -617,6 +621,7 @@ fn setup_read(
         rules,
         max_divergence_bps: max_div_bps,
         min_quorum: quorum,
+        max_jump_bps: JUMP_OFF,
         published_at: 0,
         evidence: BytesN::from_array(env, &[0u8; 32]),
         net_per_1k: 100,
@@ -748,4 +753,198 @@ fn read_still_refuses_feeds_that_genuinely_disagree() {
     assert!(!v.accepted);
     assert_eq!(v.reason, symbol_short!("spread"));
     assert_eq!(v.used, 2);
+}
+
+// ---------------------------------------------------------------------------
+// The jump guard. Finding 4 of the outside review: with a quorum of 1 there is
+// nothing to compare a price against, so a single feed's 100x move sails
+// through. This is the only rule here that looks backwards in time.
+// ---------------------------------------------------------------------------
+
+fn setup_jump(env: &Env, max_jump_bps: u32, quorum: u32) -> (GuardClient<'static>, Address) {
+    let id = env.register(Guard, ());
+    let client = GuardClient::new(env, &id);
+    let admin = Address::generate(env);
+    let mut rules: Vec<FeedRule> = Vec::new(env);
+    rules.push_back(FeedRule { feed: Address::generate(env), max_age: 600, decimals: 14 });
+    rules.push_back(FeedRule { feed: Address::generate(env), max_age: 600, decimals: 14 });
+    let seed = Policy {
+        version: 0,
+        rules,
+        max_divergence_bps: 100,
+        min_quorum: quorum,
+        max_jump_bps,
+        published_at: 0,
+        evidence: BytesN::from_array(env, &[0u8; 32]),
+        net_per_1k: 100,
+    };
+    client.mock_all_auths().init(&admin, &seed);
+    (client, admin)
+}
+
+#[test]
+fn a_hundredfold_move_on_a_single_feed_is_refused() {
+    let env = Env::default();
+    let (client, _) = setup_jump(&env, 100, 1); // 1% bound, quorum of one
+    let now = 1_000_000u64;
+
+    let mut quotes: Vec<Quote> = Vec::new(&env);
+    quotes.push_back(q(0, 1_100_000_000_000_000, now - 60)); // 100x of 0.11
+
+    // With no history this is simply accepted: nothing to compare it to.
+    let first = client.evaluate_since(&quotes, &now, &0, &0);
+    assert!(first.accepted, "the first reading has no reference");
+
+    // Given the price this guard accepted a minute ago, it is refused.
+    let v = client.evaluate_since(&quotes, &now, &11_000_000_000_000, &(now - 60));
+    assert!(!v.accepted);
+    assert_eq!(v.reason, symbol_short!("jump"));
+    assert_eq!(v.used, 1, "the quote was fresh and counted; the move is the problem");
+}
+
+#[test]
+fn an_ordinary_move_is_not_refused() {
+    let env = Env::default();
+    let (client, _) = setup_jump(&env, 100, 1);
+    let now = 1_000_000u64;
+
+    // 41 bps — the largest five-minute step measured on XLM in this dataset.
+    let mut quotes: Vec<Quote> = Vec::new(&env);
+    quotes.push_back(q(0, 11_045_100_000_000, now - 60));
+
+    let v = client.evaluate_since(&quotes, &now, &11_000_000_000_000, &(now - 60));
+    assert!(v.accepted, "a real market move must not halt the feed");
+    assert_eq!(v.price, 11_045_100_000_000);
+}
+
+#[test]
+fn the_jump_boundary_is_exact_and_rounds_rather_than_truncates() {
+    let env = Env::default();
+    let (client, _) = setup_jump(&env, 100, 1);
+    let now = 1_000_000u64;
+    let last = 10_000_000_000_000i128;
+
+    // Exactly 100 bps: accepted.
+    let mut at: Vec<Quote> = Vec::new(&env);
+    at.push_back(q(0, 10_100_000_000_000, now - 60));
+    assert!(client.evaluate_since(&at, &now, &last, &(now - 60)).accepted);
+
+    // 101 bps: refused.
+    let mut over: Vec<Quote> = Vec::new(&env);
+    over.push_back(q(0, 10_101_000_000_000, now - 60));
+    let v = client.evaluate_since(&over, &now, &last, &(now - 60));
+    assert!(!v.accepted);
+    assert_eq!(v.reason, symbol_short!("jump"));
+
+    // 100.5 bps rounds to 101 and is refused. Truncation would call it 100
+    // and let it through, which is the bug this mirrors from the spread check.
+    let mut half: Vec<Quote> = Vec::new(&env);
+    half.push_back(q(0, 10_100_500_000_000, now - 60));
+    assert!(!client.evaluate_since(&half, &now, &last, &(now - 60)).accepted);
+}
+
+#[test]
+fn the_guard_catches_a_fall_as_well_as_a_rise() {
+    let env = Env::default();
+    let (client, _) = setup_jump(&env, 100, 1);
+    let now = 1_000_000u64;
+
+    let mut quotes: Vec<Quote> = Vec::new(&env);
+    quotes.push_back(q(0, 110_000_000_000, now - 60)); // a hundredth of 0.11
+
+    let v = client.evaluate_since(&quotes, &now, &11_000_000_000_000, &(now - 60));
+    assert!(!v.accepted, "a collapse is as dangerous as a spike");
+    assert_eq!(v.reason, symbol_short!("jump"));
+}
+
+#[test]
+fn a_reference_older_than_any_freshness_rule_is_not_a_reference() {
+    let env = Env::default();
+    let (client, _) = setup_jump(&env, 100, 1);
+    let now = 1_000_000u64;
+
+    let mut quotes: Vec<Quote> = Vec::new(&env);
+    quotes.push_back(q(0, 1_100_000_000_000_000, now - 60));
+
+    // 600 s is the most permissive max_age in this policy. One second past it
+    // the guard stops enforcing, and the 100x IS accepted. This is the valve
+    // that stops a permanent halt, and it is also the way through the guard.
+    let inside = client.evaluate_since(&quotes, &now, &11_000_000_000_000, &(now - 600));
+    assert!(!inside.accepted, "600s is still within the horizon");
+
+    let outside = client.evaluate_since(&quotes, &now, &11_000_000_000_000, &(now - 601));
+    assert!(outside.accepted, "past the horizon there is no reference to judge against");
+}
+
+#[test]
+fn read_remembers_only_what_it_accepted() {
+    let env = Env::default();
+    env.ledger().set_timestamp(1_000_000);
+
+    let a = env.register(MockOracle, ());
+    MockOracleClient::new(&env, &a).arm(&11_000_000_000_000, &(1_000_000 - 60));
+
+    let id = env.register(Guard, ());
+    let client = GuardClient::new(&env, &id);
+    let admin = Address::generate(&env);
+    let mut rules: Vec<FeedRule> = Vec::new(&env);
+    rules.push_back(FeedRule { feed: a.clone(), max_age: 600, decimals: 14 });
+    client.mock_all_auths().init(&admin, &Policy {
+        version: 0, rules, max_divergence_bps: 100, min_quorum: 1, max_jump_bps: 100,
+        published_at: 0, evidence: BytesN::from_array(&env, &[0u8; 32]), net_per_1k: 100,
+    });
+
+    assert_eq!(client.last_seen(&xlm(&env)).price, 0, "nothing accepted yet");
+
+    let first = client.read(&xlm(&env));
+    assert!(first.accepted);
+    assert_eq!(client.last_seen(&xlm(&env)).price, 11_000_000_000_000);
+
+    // The feed now jumps 100x. It is refused, and — the point of this test —
+    // the refused price does NOT become the new reference.
+    MockOracleClient::new(&env, &a).arm(&1_100_000_000_000_000, &(1_000_000 - 30));
+    let second = client.read(&xlm(&env));
+    assert!(!second.accepted);
+    assert_eq!(second.reason, symbol_short!("jump"));
+    assert_eq!(
+        client.last_seen(&xlm(&env)).price,
+        11_000_000_000_000,
+        "a refused price must not move the goalposts for the next one"
+    );
+}
+
+#[test]
+fn a_zero_jump_bound_must_not_be_installable() {
+    let env = Env::default();
+    let id = env.register(Guard, ());
+    let client = GuardClient::new(&env, &id);
+    let admin = Address::generate(&env);
+    let mut rules: Vec<FeedRule> = Vec::new(&env);
+    rules.push_back(FeedRule { feed: Address::generate(&env), max_age: 600, decimals: 14 });
+    let bad = Policy {
+        version: 0, rules, max_divergence_bps: 100, min_quorum: 1, max_jump_bps: 0,
+        published_at: 0, evidence: BytesN::from_array(&env, &[0u8; 32]), net_per_1k: 100,
+    };
+    assert_eq!(
+        client.mock_all_auths().try_init(&admin, &bad),
+        Err(Ok(GuardError::BadJump)),
+        "zero would accept one price and then halt the market for ever"
+    );
+}
+
+#[test]
+fn a_zero_jump_bound_cannot_arrive_by_promotion_either() {
+    let env = Env::default();
+    let (client, _) = setup_jump(&env, 100, 1);
+    let mut rules: Vec<FeedRule> = Vec::new(&env);
+    rules.push_back(FeedRule { feed: Address::generate(&env), max_age: 600, decimals: 14 });
+    let bad = Policy {
+        version: 0, rules, max_divergence_bps: 100, min_quorum: 1, max_jump_bps: 0,
+        published_at: 0, evidence: BytesN::from_array(&env, &[0u8; 32]), net_per_1k: 999,
+    };
+    assert_eq!(
+        client.mock_all_auths().try_propose(&bad),
+        Err(Ok(GuardError::BadJump))
+    );
+    assert_eq!(client.current().version, 1, "the incumbent must be untouched");
 }

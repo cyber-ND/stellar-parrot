@@ -78,7 +78,7 @@ const candNet = scorePolicy(learned.policy, sF, refAt, evaluate).net;
 const baseNet = scorePolicy(handTyped(feeds.length), sF, refAt, evaluate).net;
 
 console.log(`candidate: ${feeds.map((f, i) => `${f}=${learned.policy.rules[i].max_age}s`).join(' ')} ` +
-  `div=${learned.policy.max_divergence_bps}bps quorum=${learned.policy.min_quorum}`);
+  `div=${learned.policy.max_divergence_bps}bps quorum=${learned.policy.min_quorum} jump=${learned.policy.max_jump_bps}bps`);
 console.log(`  held-out net_per_1k = ${candNet} (hand-typed on the same ticks: ${baseNet})`);
 console.log('  NOTE: this score comes from the fault-injected evaluation. On unfaulted');
 console.log('  mainnet data every policy ties at 1000, so a real-data score cannot rank them.');
@@ -93,7 +93,8 @@ const needed = incumbentNet + Number(marginFor(incumbentNet));
 console.log(`\nincumbent v${cur.value.version} scores ${incumbentNet}; the margin rule needs ${needed}.`);
 const sameAsLive = feeds.every((f, i) => learned.policy.rules[i].max_age === Number(cur.value.rules[i].max_age))
   && learned.policy.max_divergence_bps === Number(cur.value.max_divergence_bps)
-  && learned.policy.min_quorum === Number(cur.value.min_quorum);
+  && learned.policy.min_quorum === Number(cur.value.min_quorum)
+  && learned.policy.max_jump_bps === Number(cur.value.max_jump_bps);
 console.log(candNet >= needed
   ? `  ${candNet} >= ${needed}: the contract should promote this.`
   : `  ${candNet} < ${needed}: the contract WILL REFUSE this, and the incumbent stays.\n` +
@@ -115,6 +116,7 @@ const candidate = {
   rules,
   max_divergence_bps: learned.policy.max_divergence_bps,
   min_quorum: learned.policy.min_quorum,
+  max_jump_bps: learned.policy.max_jump_bps,
   published_at: 0,
   evidence: process.env.EVIDENCE ?? '0'.repeat(64),
   net_per_1k: String(candNet),

@@ -10,7 +10,7 @@ XLM — reference: self-referential (feeds' own median)
     learned, held out          net=   956  usable= 618  wrong=   0  halt=  14  unscorable=0
     hand-typed                 net=   525  usable= 482  wrong=   0  halt= 150  unscorable=0
     accept everything          net=   535  usable= 618  wrong=  14  halt=   0  unscorable=0
-    learned policy: ages=600,480,1860s div=99bps quorum=1
+    learned policy: ages=600,480,1860s div=99bps quorum=1 jump=100bps
 
 ==========================================================================
 XLM — reference: independent (Coinbase XLM-USD spot)
@@ -23,4 +23,4 @@ XLM — reference: independent (Coinbase XLM-USD spot)
     learned, held out          net=   856  usable= 615  wrong=   3  halt=  14  unscorable=0
     hand-typed                 net=   492  usable= 481  wrong=   1  halt= 150  unscorable=0
     accept everything          net=   402  usable= 614  wrong=  18  halt=   0  unscorable=0
-    learned policy: ages=600,480,1860s div=99bps quorum=1
+    learned policy: ages=600,480,1860s div=99bps quorum=1 jump=100bps

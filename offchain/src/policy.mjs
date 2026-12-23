@@ -24,7 +24,12 @@ export function median(sortedBig) {
  * @param quotes [{feed_index:number, price:bigint, timestamp:number}]
  * @param now    unix seconds
  */
-export function evaluate(policy, quotes, now) {
+/**
+ * `last` is the previous ACCEPTED reading, `{ price, timestamp }`, or null for
+ * no history. Mirrors Guard::judge, including the jump guard — which is the
+ * only rule here that is stateful, so the caller has to carry the state.
+ */
+export function evaluate(policy, quotes, now, last = null) {
   const fresh = [];
   const seen = new Set();
   for (const q of quotes) {
@@ -59,6 +64,23 @@ export function evaluate(policy, quotes, now) {
   if (spread_bps > policy.max_divergence_bps) {
     return { accepted: false, price: 0n, reason: 'spread', used, spread_bps };
   }
+
+  // The jump guard. Everything above compares feeds to each other and is
+  // therefore blind when the quorum is 1. This compares the answer to the
+  // last answer. Mirrors lib.rs exactly, horizon included.
+  if (last && last.price > 0n && now >= last.timestamp) {
+    const elapsed = now - last.timestamp;
+    const horizon = policy.rules.reduce((m, r) => (r.max_age > m ? r.max_age : m), 0);
+    if (elapsed <= horizon) {
+      const delta = med > last.price ? med - last.price : last.price - med;
+      const moveBig = (delta * 20000n / last.price + 1n) / 2n;
+      const move_bps = moveBig > BigInt(0xffffffff) ? 0xffffffff : Number(moveBig);
+      if (move_bps > policy.max_jump_bps) {
+        return { accepted: false, price: 0n, reason: 'jump', used, spread_bps };
+      }
+    }
+  }
+
   return { accepted: true, price: med, reason: 'ok', used, spread_bps };
 }
 

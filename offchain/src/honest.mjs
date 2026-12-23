@@ -52,5 +52,5 @@ for (const [label, refAt] of Object.entries(refs)) {
   show('hand-typed', scorePolicy(handTyped(feeds.length), sF, refAt, evaluate));
   show('accept everything', scorePolicy(acceptEverything(feeds.length), sF, refAt, evaluate));
   console.log(`    learned policy: ages=${L.policy.rules.map(r=>r.max_age).join(',')}s ` +
-    `div=${L.policy.max_divergence_bps}bps quorum=${L.policy.min_quorum}`);
+    `div=${L.policy.max_divergence_bps}bps quorum=${L.policy.min_quorum} jump=${L.policy.max_jump_bps}bps`);
 }

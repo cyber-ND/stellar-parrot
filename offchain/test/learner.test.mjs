@@ -213,3 +213,39 @@ test('ties are accepted and resolve to the tied median — not left at the seed'
   assert.notEqual(out.policy.max_divergence_bps, seedPolicy(feeds).max_divergence_bps,
     'and must therefore differ from the seed');
 });
+
+// --- the fitter must be able to EARN a jump bound --------------------------
+// A mutation that collapsed the jump candidate grid to "no bound at all"
+// survived the whole suite: every test passed while the fitter lost the only
+// guard that works on a single-feed asset. This is that test.
+
+test('on one feed with spikes, the fitter chooses a finite jump bound and it pays', () => {
+  const t0 = 1_700_000_000;
+  // One feed, so the divergence band is structurally useless: with a single
+  // quote the spread is always zero. Only a time-based check can see anything.
+  const panel = Array.from({ length: 600 }, (_, i) => {
+    const spike = i % 50 === 25;            // a 10x print every 50 ticks
+    const price = spike ? PRICE * 10n : PRICE;
+    return {
+      bucket: t0 + i * 60,
+      quotes: [{ feed: 'a', feed_index: 0, price, timestamp: t0 + i * 60, age: 0 }],
+    };
+  });
+  const ref = () => PRICE;                   // the truth is flat; the spikes are wrong
+
+  const r = fit(panel, ['a'], ref);
+  assert.ok(r.policy.max_jump_bps < 1e9,
+    `the fitter must pick a real bound, got ${r.policy.max_jump_bps}`);
+
+  const withGuard = scorePolicy(r.policy, panel, ref, evaluate).net;
+  const without = scorePolicy({ ...r.policy, max_jump_bps: 1e9 }, panel, ref, evaluate).net;
+  assert.ok(withGuard > without,
+    `the bound must earn its place: ${withGuard} with, ${without} without`);
+});
+
+test('where nothing ever moves, a jump bound is not forced on the policy', () => {
+  // The flat panel: no spikes, so a bound buys nothing and the plateau is
+  // total. The fitter must be free to report that rather than inventing one.
+  const r = fit(flatPanel(400, ['a']), ['a'], flatRef);
+  assert.equal(r.identified.jump.flat, true, 'with no movement every bound ties');
+});

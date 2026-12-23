@@ -116,8 +116,8 @@ const corruptible = (t) => {
   const v = refAt(t);
   return v === null ? null : v + drift;
 };
-const spy = (pol, quotes, nowTs) => {
-  const v = evaluate(pol, quotes, nowTs);
+const spy = (pol, quotes, nowTs, last) => {
+  const v = evaluate(pol, quotes, nowTs, last);
   if (v.accepted) drift += 1n;              // scoring moves the label
   return v;
 };

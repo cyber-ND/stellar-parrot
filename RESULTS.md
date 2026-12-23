@@ -183,11 +183,23 @@ identically, so the data does not choose between them:
 
 | XLM, faults on | picked | tying values |
 |---|---|---|
-| redstone `max_age` | 600 s | 5 tie: 60, 300, 600, 900, 3600 |
-| reflector-cex `max_age` | 480 s | 8 tie: 240 … 3600 |
-| reflector-dex `max_age` | 1860 s | 16 tie |
+| redstone `max_age` | 600 s | no upper edge above 3600 |
+| reflector-cex `max_age` | 480 s | no upper edge above 3600 |
+| reflector-dex `max_age` | 1860 s | no upper edge above 6660 |
 | divergence band | 99 bps | **no upper edge** — the plateau starts at 39 and has no top: scanning to 3000 found 2,962 contiguous ties, scanning to 4000 found 3,962, and 10⁹ ties too. The count is the scan's ceiling, not the plateau's. |
+| **`max_jump_bps`** | 100 bps | **no upper edge** — including 10⁹, i.e. no bound at all ties |
 | **min_quorum** | **1** | **uniquely best** |
+
+The new row says the honest thing about the jump guard **on XLM**: the fitter
+picks 100 bps and every larger value, up to having no bound, scores the same.
+With three feeds the divergence band already catches what it would catch. On
+USDC the same parameter is the only thing that scores at all. One parameter,
+opposite verdicts, decided by how many feeds are live — which is the argument
+for measuring per asset instead of shipping a constant.
+
+**And see [the plateaus are where the result is actually decided](#the-plateaus-are-where-the-result-is-actually-decided):**
+these ties are not a presentation problem. Choosing among them moved the
+deployed score by 201 points.
 
 An earlier version of this document reported `divergence = 100 bps` as a
 learned result. It was not learned, and the explanation given here for why was
@@ -213,23 +225,51 @@ the grid and prints `NO UPPER EDGE` rather than a tidy count. The honest reading
 is that this data does not choose these thresholds at all; it only rules out the
 small ones.
 
-## USDC: the baseline wins
+## USDC: where the jump guard earns its place
 
 | USDC | learned | hand-typed | accept everything |
 |---|---|---|---|
 | real data, held out | 1000 | −959 | **1000** |
-| faults on, held out | 667 | −959 | **667** |
-| prequential | 515 | −994 | **691** |
+| **faults on, held out** | **968** | −959 | 667 |
+| prequential | 553 | −994 | **691** |
 
-With faults the learned policy and accept-everything are **identical to the
-point** — 667 apiece, 620 usable, 10 wrong, 0 halts. Prequentially the dumb
-baseline beats the learner outright. Worst error on an accepted USDC price:
-910 bps.
+This section used to be headed *"USDC: the baseline wins"*, and until the jump
+guard existed it did. With faults the learned policy and accept-everything were
+**identical to the point** — 667 apiece, 620 usable, 10 wrong, 0 halts. Now the
+learner scores **968** against the same 667, catching all 10 wrong prices with
+10 halts, every one of them `reason = jump`. Error on accepted prices fell from
+a worst case of 910 bps to **4 bps**.
+
+Why here and not on XLM is the whole argument for the rule
+(`npm run decompose:usdc`,
+[`docs/decompose-usdc-output.txt`](../docs/decompose-usdc-output.txt)):
+
+| USDC, faults on, held out | net | wrong | halt |
+|---|---|---|---|
+| learned | **968** | 0 | 10 |
+| learned, **jump guard disabled** | 667 | 10 | 0 |
+| learned, **divergence band disabled** | 968 | 0 | 10 |
+| jump guard alone, nothing else | 968 | 0 | 10 |
+| band only (no staleness, q=1) | 667 | 10 | 0 |
+| accept everything | 667 | 10 | 0 |
+
+**The divergence band is worth exactly zero on USDC and the jump guard is worth
++301.** On XLM the two swap: either alone gets the full 956 and they are
+interchangeable. The reason is structural rather than empirical. A band compares
+feeds to each other, and this collector gave USDC one live feed for all but 13
+ticks — a single quote has a spread of zero, so the band can never fire, at any
+threshold. The jump guard compares the answer to the previous answer, so it
+needs no second feed. **It is the only check that works on one source**, which
+is also the situation the deployed testnet policy is in: `read` returns
+`used: 1`.
+
+**Prequentially the dumb baseline still wins** — 553 against 691, improved from
+515 but still losing. The held-out result reverses and the prequential one does
+not, and both are reported for the same reason they always were.
 
 The hand-typed figure is a strawman and should be read as one: it applies
-`min_quorum = 2` to an asset this collector gave one live feed for all but 13
-ticks, so it halts almost always. Nobody would deploy that. The comparison that
-counts is learned against accept-everything, and the learner loses.
+`min_quorum = 2` to a one-feed asset, so it halts almost always. Nobody would
+deploy that.
 
 ## Limits that bound every number above
 
@@ -262,7 +302,7 @@ counts is learned against accept-everything, and the learner loses.
 
 ## On chain
 
-Contract `CCPDEX3LWTZNTA6NERVHFJBTG36N4EM5R47KGCPTCQGGDHRVWZCZ6ON3`, testnet.
+Contract `CBGOWMXPF6QKOKS3KT4R5VMU2CLMKBDABQDSS52LJPIOLV43U2Q3Y4AE`, testnet.
 The deployed policy covers exactly the two feeds its score was measured on —
 benchmarking one configuration and deploying another is how a result stops
 meaning anything.
@@ -274,21 +314,64 @@ inside them are simulated, and the contract cannot verify either.
 | step | outcome |
 |---|---|
 | `init` v1, hand-typed baseline | `net_per_1k = 313` |
-| `propose` the learned policy | `{"needed":319,"offered":940,"promoted":true}` → **v2** |
-| `propose` a candidate scoring 950 | `refused`, `refusals() = 1`, incumbent still v2 |
+| `propose` the learned policy | `{"needed":319,"offered":739,"promoted":true}` → **v2** |
+| `read` the live feeds, for real | `{"accepted":true,"price":"11445656003077","used":1}`, and the price is **stored** |
+| `last_seen(XLM)` afterwards | `{"price":"11445656003077","timestamp":1798031828}` |
+| `propose` a candidate scoring 750 | `refused`, `refusals() = 1`, incumbent still v2 |
 | `propose` with `min_quorum = 0` | `Error(Contract, #5)` |
 | `propose` with `net_per_1k = i128::MAX` | `Error(Contract, #6)` |
-| `read` the live Reflector feeds | `{"accepted":true,"price":"11424913056983","used":1,"spread_bps":0}` |
+| `propose` with `max_jump_bps = 0` | `Error(Contract, #7)` |
 
 The deployed policy is the pipeline's current output: `npm run publish` prints
-`reflector-cex=3480s reflector-dex=1860s div=100bps quorum=1`, net 940, and
-those are the numbers on chain. They did not match on the previous deployment —
-see below.
+`reflector-cex=3480s reflector-dex=1860s div=520bps quorum=1 jump=84bps`, net
+739, and those are the numbers on chain.
+
+**739, where the previous deployment scored 940.** The jump guard did not cause
+that; the tie-break did, and the next section is about it.
 
 That last one was a real defect: `min_quorum = 0` was installable and then
 trapped `evaluate` on an empty vector — a permanent denial of service reachable
 by one bad init or one promoted policy. Found by audit, fixed, and reproduced
 as a test.
+
+### The plateaus are where the result is actually decided
+
+Adding the jump guard moved the deployed score from 940 to 739 without the
+guard itself costing anything. Four policies on the two-feed testnet panel:
+
+| policy | fit window | held out | wrong | halt |
+|---|---|---|---|---|
+| what the fitter now picks, `div=520 jump=84` | 971 | **739** | 1 | 72 |
+| what it picked before, `div=100` no jump | 971 | **940** | 0 | 19 |
+| `div=100` **and** `jump=84` | 971 | 940 | 0 | 19 |
+| `jump=84` only | 971 | 739 | 1 | 72 |
+
+**All four tie at 971 on the window the fitter is allowed to see**, and they
+range over 201 points on the window it is not. The sixth parameter did not
+break the fit; it moved coordinate ascent to a different member of an in-sample
+tie, and the tie-break — median of the tied set — chose one that sets the band
+to 520 bps, which on this data is the same as switching the band off.
+
+This document has reported those plateaus as `NOT IDENTIFIED` since the third
+audit and framed them as a caution about over-reading a single number. That was
+too gentle. **The tie-break rule is worth 201 points of held-out score here**,
+more than most of the differences argued about elsewhere in this file. A tie
+in-sample is not a tie out of sample, and `identified` has been pointing at the
+place where the answer is really chosen.
+
+What was tried, and why it is not in force: among tied values, take the
+tightest that is still at least what the quantity was *measured* doing on the
+fitting window. It reads nothing from the scoring window, so it is legitimate —
+and it does not work, because the fitting window contains the injected faults.
+The p99 of a contaminated sample is the contamination: it gives a divergence
+floor of 416 bps and scores 758. The attempt survives in `learn.mjs` as the
+unused `floor` argument with its reasoning attached.
+
+Three further tweaks suggested themselves at that point and none was tried.
+Picking a tie-break by how it scores on the window used to judge it is fitting
+to the test set. The deployed policy is what the pipeline produces under its own
+documented rule, and the rule's cost is stated here instead of being optimised
+away.
 
 ### The brake defends the number it was given, even when that number was wrong
 
@@ -339,7 +422,7 @@ Four findings, all verified before anything was changed:
 | 1 | `evaluate` never called the feeds; `FeedRule::feed` was declared and never read | fixed — `read(asset)` |
 | 2 | freshness was checked against a caller-supplied `now` | fixed — `read` uses `env.ledger().timestamp()` |
 | 3 | a repeated `feed_index` counted twice, filling the quorum **and** collapsing the spread to 0 | fixed — one opinion per feed |
-| 4 | no price history, so a single feed's 100× jump is unchecked | **not fixed** |
+| 4 | no price history, so a single feed's 100× jump is unchecked | fixed — `max_jump_bps` + stored last-accepted price |
 
 Finding 3 deserves the attention. It defeated both of this guard's mechanisms
 with one duplicated quote, and no check in the repository could see it: parity
@@ -348,11 +431,16 @@ way. The three duplicate vectors now in `npm run parity` disagree with the old
 contract and agree with the new one, which is what a regression proof should
 look like.
 
-Finding 4 is live. The deployed quorum is 1 and only one testnet feed answers
-for XLM, so `read` returns `used: 1, spread_bps: 0` — one feed, accepted, with
-nothing checking it. Fixing it properly means a `max_jump_bps` field, stored
-state, a fitted threshold and a re-measurement of every number above. It is
-documented instead, which is the honest version of not having done it.
+Finding 4 turned out to be the valuable one. The fix is a `max_jump_bps` in the
+policy and a last-accepted price in contract storage, written only on
+acceptance. It is worth **nothing on XLM** and **+301 on USDC**, for the
+structural reason set out above, and it is the only guard that does anything at
+all when `read` returns `used: 1` — which is what the deployed policy gets from
+testnet today.
+
+It also cost 201 points of held-out score on the deployed panel, by way of the
+tie-break, and that is reported rather than tuned away. Both numbers are the
+result of adding one parameter.
 
 `npm run publish` reconciles the off-chain feed order (alphabetical) with the
 on-chain rule order (installation order) and **refuses to publish** if they
@@ -364,7 +452,7 @@ That refusal was verified against a deliberately reversed deployment.
 - `npm run leakage` — three separation checks, each run twice: once against the
   real system, once against a cheater built to violate it. All three catch
   their cheater.
-- `npm run parity` — 21 vectors through the **live contract** and the JS mirror,
+- `npm run parity` — 28 vectors through the **live contract** and the JS mirror,
   reading the policy from the chain. Includes a spread of exactly the band, and
   a self-check proving the vectors catch an off-by-one there. An earlier set
   never produced that value, so a mirror broken at the boundary passed 15/15.
@@ -377,7 +465,13 @@ That refusal was verified against a deliberately reversed deployment.
 - `npm run feeds` — re-reads every mainnet feed's own `decimals`, `resolution`
   and `base` and **exits non-zero** on a mismatch. It used to print ✗ and
   exit 0.
-- `cargo test` — 37 tests, including six that stand up mock oracle contracts
+- `cargo test` — 45 tests, including eight for the jump guard (both boundary
+  directions, the rounding, the staleness horizon on each side, that a refused
+  price does not become the reference, and that a zero bound is uninstallable
+  by `init` or by promotion). Six mutations were run against them — deleting
+  the check, flipping its comparison, truncating instead of rounding, dropping
+  the horizon, letting refused prices update the reference, and disabling the
+  install-time validation. All six were caught. Also six that stand up mock oracle contracts
   (healthy, silent, and one that panics) and make `read` call them, which is
   the only way to prove the feed addresses are used at all. Three mutations
   were run against the new ones to confirm they fail when the protection is

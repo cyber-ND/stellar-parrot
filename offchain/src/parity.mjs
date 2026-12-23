@@ -47,6 +47,38 @@ const P = 11_076_363_868_028n;
  * region and tested nothing. A mirror broken at the freshness edge would have
  * passed them.
  */
+/**
+ * Two quotes whose measured spread is EXACTLY `target` basis points, under the
+ * contract's own integer arithmetic rather than an algebraic approximation.
+ *
+ * These used to be three hardcoded prices crafted for a 100 bps band. The
+ * deployed band moved and they stopped sitting on the boundary — the suite's
+ * own self-check is what noticed, which is the first time one of these checks
+ * has caught a staleness rather than being told about it.
+ */
+function pairAtSpread(target) {
+  const lo = 1_000_000_000_000n;
+  const spreadOf = (hi) => {
+    const med = (lo + hi) / 2n;
+    return Number(((hi - lo) * 10000n) / med);
+  };
+  // Binary search for the smallest hi whose measured spread reaches target.
+  // Stepping by 1 does not work: at this magnitude one unit of hi moves the
+  // spread by about 1e-8 bps, so a linear scan would need ~10^8 iterations to
+  // cross a single basis point. The first version of this function tried that
+  // and gave up at 520 when asked for 521.
+  let loB = lo, hiB = lo * 2n;
+  while (loB < hiB) {
+    const mid = (loB + hiB) / 2n;
+    if (spreadOf(mid) >= target) hiB = mid; else loB = mid + 1n;
+  }
+  if (spreadOf(loB) !== target) {
+    console.error(`cannot build a vector at exactly ${target} bps (got ${spreadOf(loB)})`);
+    process.exit(1);
+  }
+  return [[0, lo, NOW - 60], [1, loB, NOW - 60]];
+}
+
 const buildVectors = (onchain) => {
   const age0 = onchain.rules[0].max_age;
   const age1 = onchain.rules[1]?.max_age ?? age0;
@@ -63,9 +95,9 @@ const buildVectors = (onchain) => {
   { name: 'unknown feed index',              quotes: [[9, P, NOW - 60], [0, P, NOW - 60], [1, P, NOW - 60]] },
   // These two matter: the previous pair produced spread_bps 99 and 101 and
   // never 100, so flipping `>` to `>=` on either side passed 15/15.
-  { name: 'spread EXACTLY the band (100)',   quotes: [[0, 10_000n, NOW - 60], [1, 10_101n, NOW - 60]] },
-  { name: 'spread one bp over the band',     quotes: [[0, 10_000n, NOW - 60], [1, 10_103n, NOW - 60]] },
-  { name: 'spread one bp under the band',    quotes: [[0, 10_000n, NOW - 60], [1, 10_100n, NOW - 60]] },
+  { name: `spread EXACTLY the band (${onchain.max_divergence_bps})`, quotes: pairAtSpread(onchain.max_divergence_bps) },
+  { name: 'spread one bp over the band',     quotes: pairAtSpread(onchain.max_divergence_bps + 1) },
+  { name: 'spread one bp under the band',    quotes: pairAtSpread(onchain.max_divergence_bps - 1) },
   // and a real median comparison, not one the spread rule rejects first
   { name: 'even count, median rounds down',  quotes: [[0, 10_000n, NOW - 60], [1, 10_001n, NOW - 60]] },
   { name: 'wild outlier, three feeds',       quotes: [[0, P, NOW - 60], [1, P, NOW - 60], [2, P * 9n, NOW - 60]] },
@@ -90,10 +122,11 @@ const onchain = {
   rules: cur.value.rules.map((r) => ({ max_age: Number(r.max_age) })),
   max_divergence_bps: Number(cur.value.max_divergence_bps),
   min_quorum: Number(cur.value.min_quorum),
+  max_jump_bps: Number(cur.value.max_jump_bps),
 };
 const VECTORS = buildVectors(onchain);
 console.log(`policy v${cur.value.version} read from ${CONTRACT}`);
-console.log(`  rules=${onchain.rules.map((r) => r.max_age + 's').join(' ')}  divergence=${onchain.max_divergence_bps}bps  quorum=${onchain.min_quorum}\n`);
+console.log(`  rules=${onchain.rules.map((r) => r.max_age + 's').join(' ')}  divergence=${onchain.max_divergence_bps}bps  quorum=${onchain.min_quorum}  jump=${onchain.max_jump_bps}bps\n`);
 
 let pass = 0, fail = 0;
 for (const v of VECTORS) {
@@ -124,6 +157,59 @@ for (const v of VECTORS) {
     console.log(`    mirror: ${JSON.stringify(mine, (k, x) => typeof x === 'bigint' ? x.toString() : x)}`);
   }
 }
+// ---- the jump guard: stateful, so it needs its own vectors ---------------
+// `evaluate` is history-free. `evaluate_since` takes the previous accepted
+// reading explicitly, which is the only way to vector-test a rule that
+// depends on what the guard did last time.
+const B = onchain.max_jump_bps;
+const REF = 10_000_000_000_000n;
+const atBps = (bps) => REF + (REF * BigInt(Math.round(bps))) / 10000n;
+const HORIZON = Math.max(...onchain.rules.map((r) => r.max_age));
+
+const JUMP_VECTORS = [
+  { name: `exactly at the jump bound (${B})`, price: atBps(B),     last: REF, lastTs: NOW - 60 },
+  { name: 'one bp over the jump bound',       price: atBps(B + 1), last: REF, lastTs: NOW - 60 },
+  { name: 'one bp under the jump bound',      price: atBps(B - 1), last: REF, lastTs: NOW - 60 },
+  { name: 'a collapse, not a spike',          price: REF / 100n,   last: REF, lastTs: NOW - 60 },
+  { name: 'no history, nothing to compare',   price: REF * 100n,   last: 0n,  lastTs: 0 },
+  { name: `reference exactly at the horizon`, price: REF * 100n,   last: REF, lastTs: NOW - HORIZON },
+  { name: 'reference one second past it',     price: REF * 100n,   last: REF, lastTs: NOW - HORIZON - 1 },
+];
+
+for (const v of JUMP_VECTORS) {
+  const quotes = [
+    { feed_index: 0, price: v.price, timestamp: NOW - 60 },
+    { feed_index: 1, price: v.price, timestamp: NOW - 60 },
+  ];
+  const chain = await simulate(server, NETWORK, CONTRACT, 'evaluate_since', [
+    quotesToScVal(quotes),
+    nativeToScVal(NOW, { type: 'u64' }),
+    nativeToScVal(v.last, { type: 'i128' }),
+    nativeToScVal(v.lastTs, { type: 'u64' }),
+  ]);
+  if (chain.error) { console.log(`✗ ${v.name}: chain error ${chain.error}`); fail++; continue; }
+
+  const last = v.last > 0n ? { price: v.last, timestamp: v.lastTs } : null;
+  const mine = evaluate(onchain, quotes, NOW, last);
+  const theirs = {
+    accepted: chain.value.accepted,
+    price: BigInt(chain.value.price),
+    reason: chain.value.reason,
+    used: Number(chain.value.used),
+    spread_bps: Number(chain.value.spread_bps),
+  };
+  const same = mine.accepted === theirs.accepted && mine.price === theirs.price &&
+    mine.reason === theirs.reason && mine.used === theirs.used &&
+    mine.spread_bps === theirs.spread_bps;
+  if (same) { pass++; console.log(`✓ ${v.name.padEnd(34)} ${theirs.reason} used=${theirs.used}`); }
+  else {
+    fail++;
+    console.log(`✗ ${v.name}`);
+    console.log(`    chain:  ${JSON.stringify(theirs, (k, x) => typeof x === 'bigint' ? x.toString() : x)}`);
+    console.log(`    mirror: ${JSON.stringify(mine, (k, x) => typeof x === 'bigint' ? x.toString() : x)}`);
+  }
+}
+
 console.log(`\n${pass} agree, ${fail} differ`);
 
 // A parity suite that passes a deliberately broken mirror proves nothing.
@@ -138,6 +224,27 @@ const brokenEvaluate = (pol, quotes, now) => {
   }
   return v;
 };
+// And the same for the jump boundary: a mirror off by one there must be seen.
+const brokenJump = (pol, quotes, now, last) => {
+  const v = evaluate(pol, quotes, now, last);
+  if (v.reason === 'jump') return { ...v, accepted: true, price: 0n, reason: 'ok' };
+  return v;
+};
+let jumpCaught = 0;
+for (const v of JUMP_VECTORS) {
+  const quotes = [
+    { feed_index: 0, price: v.price, timestamp: NOW - 60 },
+    { feed_index: 1, price: v.price, timestamp: NOW - 60 },
+  ];
+  const last = v.last > 0n ? { price: v.last, timestamp: v.lastTs } : null;
+  const good = evaluate(onchain, quotes, NOW, last);
+  const bad = brokenJump(onchain, quotes, NOW, last);
+  if (JSON.stringify(good, (k, x) => typeof x === 'bigint' ? x.toString() : x)
+      !== JSON.stringify(bad, (k, x) => typeof x === 'bigint' ? x.toString() : x)) jumpCaught++;
+}
+console.log(`self-check: the jump vectors DO catch a guard that stops guarding (${jumpCaught} vector(s) differ)`);
+if (jumpCaught === 0) { console.error('JUMP VECTORS ARE DECORATION'); process.exit(1); }
+
 let caught = 0;
 for (const v of VECTORS) {
   const quotes = v.quotes.map(([feed_index, price, timestamp]) => ({ feed_index, price, timestamp }));

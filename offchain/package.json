@@ -25,7 +25,8 @@
     "accuracy": "node src/accuracy.mjs XLM",
     "honest": "node src/honest.mjs",
     "seeds": "node src/seeds.mjs",
-    "decompose": "node src/decompose.mjs"
+    "decompose": "node src/decompose.mjs",
+    "decompose:usdc": "node src/decompose.mjs USDC"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0"

@@ -33,6 +33,19 @@ const MUTANTS = [
   ['src/learn.mjs',   'if (topNet >= bestNet) {',             'if (topNet > bestNet) {',      'tie acceptance silently changed'],
   ['src/policy.mjs',  'export const MAX_NET_PER_1K = 1000n;', 'export const MAX_NET_PER_1K = 100000n;', 'mirror score bound loosened'],
 
+  // --- the jump guard, added after an outside reviewer found that nothing
+  // --- here looked at price history. Every one of these is a way the guard
+  // --- could silently stop guarding.
+  ['src/policy.mjs',  'if (move_bps > policy.max_jump_bps) {',  'if (false) {',                 'jump guard disabled entirely'],
+  ['src/policy.mjs',  'if (move_bps > policy.max_jump_bps) {',  'if (move_bps >= policy.max_jump_bps) {', 'jump boundary off by one'],
+  ['src/policy.mjs',  'const moveBig = (delta * 20000n / last.price + 1n) / 2n;',
+                      'const moveBig = delta * 10000n / last.price;',                           'jump move truncated instead of rounded'],
+  ['src/policy.mjs',  'if (elapsed <= horizon) {',              'if (true) {',                  'stale reference still enforced'],
+  ['src/score.mjs',   'if (v.accepted) last = { price: v.price, timestamp: row.bucket };',
+                      'last = { price: v.accepted ? v.price : 1n, timestamp: row.bucket };',    'refused prices move the reference'],
+  ['src/learn.mjs',   "for (const j of [25, 50, 100, 200, 500, 1000]) jump.add(j);",
+                      "for (const j of [25, 50, 100, 200, 500, 1000]) jump.add(1e9);",          'jump grid collapsed to no-bound'],
+
   // --- found surviving by the third audit: learn.mjs and the scoring
   // --- parameters had no coverage at all, so all of these passed unnoticed
   ['src/learn.mjs',   'const pick = tied[Math.floor((tied.length - 1) / 2)];',

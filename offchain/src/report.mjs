@@ -18,7 +18,7 @@ import { fit } from './learn.mjs';
 const FIT_SEED = 11, SCORE_SEED = 97;   // faults fitted on are never the faults scored on
 
 function pol(p) {
-  return `ages=[${p.rules.map((r) => r.max_age).join(',')}]s div=${p.max_divergence_bps}bps quorum=${p.min_quorum}`;
+  return `ages=[${p.rules.map((r) => r.max_age).join(',')}]s div=${p.max_divergence_bps}bps quorum=${p.min_quorum} jump=${p.max_jump_bps}bps`;
 }
 function line(label, s) {
   const unscorable = s.unscorable === undefined ? '' : `  unscorable=${s.unscorable}`;

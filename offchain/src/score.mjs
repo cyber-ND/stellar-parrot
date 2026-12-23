@@ -142,11 +142,18 @@ export function scorePolicy(policy, panel, referenceAt, evaluateFn, opts = {}) {
   let usable = 0, wrong = 0, halt = 0, unscorable = 0;
   const detail = [];
 
+  // The jump guard is stateful: a tick is judged partly by what the guard
+  // accepted before it. The contract keeps this in storage; here it has to be
+  // carried along the panel, which is why scoring is no longer a plain map.
+  // Only ACCEPTED prices update it, exactly as `read` does on chain.
+  let last = null;
+
   for (const row of panel) {
     const ref = referenceAt(row.bucket);
     if (ref === null) { unscorable++; continue; }
 
-    const v = evaluateFn(policy, row.quotes, row.bucket);
+    const v = evaluateFn(policy, row.quotes, row.bucket, last);
+    if (v.accepted) last = { price: v.price, timestamp: row.bucket };
     if (!v.accepted) {
       halt++;
       detail.push({ bucket: row.bucket, outcome: 'halt', reason: v.reason, used: v.used });
@@ -173,6 +180,7 @@ export function acceptEverything(nFeeds) {
     rules: Array.from({ length: nFeeds }, () => ({ max_age: 10 ** 9 })),
     max_divergence_bps: 10 ** 9,
     min_quorum: 1,
+    max_jump_bps: 10 ** 9,
   };
 }
 
@@ -182,5 +190,10 @@ export function handTyped(nFeeds) {
     rules: Array.from({ length: nFeeds }, () => ({ max_age: 300 })),
     max_divergence_bps: 100,
     min_quorum: 2,
+    // The hand-typed guard had no jump bound at all, because the person typing
+    // it was thinking about staleness and disagreement. That is the baseline
+    // and it is left exactly as it was: giving it a free jump guard would hide
+    // whatever the fitted one is worth.
+    max_jump_bps: 10 ** 9,
   };
 }

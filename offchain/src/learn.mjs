@@ -23,6 +23,10 @@ export function seedPolicy(feeds) {
     rules: feeds.map(() => ({ max_age: 300 })),
     max_divergence_bps: 100,
     min_quorum: Math.min(2, feeds.length),
+    // Disabled at the start, because the hand-typed guard this fitter argues
+    // with had no jump bound at all. Any bound it ends up with has to be
+    // earned against that, not inherited from the seed.
+    max_jump_bps: 10 ** 9,
   };
 }
 
@@ -43,6 +47,12 @@ export function measure(panel, feeds) {
   const present = feeds.map(() => 0);
   const spreads = [];
 
+  // How far the price moves from one tick to the next. The divergence band is
+  // measured across feeds; this is measured along time, and it is what sets
+  // the candidate grid for the jump guard.
+  const moves = [];
+  let prevMed = null;
+
   for (const row of panel) {
     for (const q of row.quotes) {
       ages[q.feed_index].push(q.age);
@@ -53,7 +63,18 @@ export function measure(panel, feeds) {
       const med = ps.length % 2 ? ps[(ps.length - 1) / 2] : (ps[ps.length / 2 - 1] + ps[ps.length / 2]) / 2n;
       if (med > 0n) spreads.push(Number(((ps[ps.length - 1] - ps[0]) * 10000n) / med));
     }
+    if (ps.length >= 1) {
+      const med = ps.length % 2 ? ps[(ps.length - 1) / 2] : (ps[ps.length / 2 - 1] + ps[ps.length / 2]) / 2n;
+      if (med > 0n) {
+        if (prevMed !== null && prevMed > 0n) {
+          const d = med > prevMed ? med - prevMed : prevMed - med;
+          moves.push(Number((d * 20000n / prevMed + 1n) / 2n));
+        }
+        prevMed = med;
+      }
+    }
   }
+  moves.sort((x, y) => x - y);
 
   const n = panel.length || 1;
   return {
@@ -70,6 +91,10 @@ export function measure(panel, feeds) {
     spreadP50: quantile(spreads.sort((x, y) => x - y), 0.5),
     spreadP99: quantile(spreads.sort((x, y) => x - y), 0.99),
     spreadMax: spreads.length ? spreads[spreads.length - 1] : 0,
+    moves,
+    moveP50: quantile(moves, 0.5),
+    moveP99: quantile(moves, 0.99),
+    moveMax: moves.length ? moves[moves.length - 1] : 0,
   };
 }
 
@@ -87,7 +112,19 @@ function candidates(stats) {
   for (const m of [1, 1.25, 1.5, 2, 3, 5]) div.add(Math.max(1, Math.round(stats.spreadP99 * m)));
   for (const d of [10, 25, 50, 100, 200, 500]) div.add(d);
 
-  return { perFeed, div: [...div].sort((a, b) => a - b) };
+  // Jump candidates come from what the price was measured doing between
+  // ticks, the same way the staleness candidates come from measured cadence.
+  // 10^9 is in the grid so "no bound at all" is a candidate the fitter can
+  // choose on merit — if a jump guard earns nothing here, it must be able to
+  // say so rather than being forced to pick a number.
+  const jump = new Set([10 ** 9]);
+  for (const m of [1, 1.5, 2, 3, 5, 10]) {
+    jump.add(Math.max(1, Math.round(Math.max(stats.moveP99, 1) * m)));
+  }
+  for (const j of [25, 50, 100, 200, 500, 1000]) jump.add(j);
+  if (stats.moveMax > 0) jump.add(stats.moveMax);
+
+  return { perFeed, div: [...div].sort((a, b) => a - b), jump: [...jump].sort((a, b) => a - b) };
 }
 
 /**
@@ -126,7 +163,7 @@ export function fit(panel, feeds, referenceAt, opts = {}) {
    * the caller can see whether the choice was forced by evidence or merely
    * permitted by it.
    */
-  function sweep(name, values, apply) {
+  function sweep(name, values, apply, floor = null) {
     let topNet = -Infinity;
     const scored = [];
     for (const v of values) {
@@ -135,7 +172,33 @@ export function fit(panel, feeds, referenceAt, opts = {}) {
       if (net > topNet) topNet = net;
     }
     const tied = scored.filter((x) => x.net === topNet).map((x) => x.v).sort((a, b) => a - b);
+
+    // TIE-BREAK: the median of the tied set. `floor` is accepted and recorded
+    // but deliberately NOT used to choose — see below.
+    //
+    // This rule is not free, and measuring how unfree was the main thing the
+    // jump guard taught. On the two-feed testnet panel every band from 100 to
+    // 520 bps ties at 971 in-sample. The median picks 520, which effectively
+    // disables the band, and scores 739 out of sample where 100 scores 940.
+    // **201 points of held-out score, decided by an arbitrary pick among
+    // values the objective could not separate.** The plateaus this project
+    // reports as NOT IDENTIFIED are not a harmless caveat; they are where the
+    // result is actually being decided.
+    //
+    // The obvious repair — among ties, take the tightest value still at least
+    // as loose as what the data was measured doing — was tried and is kept
+    // here as `floor` so the attempt is on the record. It does not work, for a
+    // reason worth stating: the floor is a percentile of the FITTING window,
+    // and that window contains the injected faults. p99 of a contaminated
+    // sample is the contamination. It gives a divergence floor of 416 bps and
+    // scores 758, so it is no better and arrives by worse reasoning.
+    //
+    // Three further tweaks suggested themselves at this point. None was tried.
+    // Choosing a tie-break by how it scores on the window used to judge it is
+    // fitting to the test set, and the whole argument of this repository is
+    // that doing so quietly is how projects like it fool themselves.
     const pick = tied[Math.floor((tied.length - 1) / 2)];
+    void floor;
 
     // The tied set is the plateau's intersection with a 12-point candidate
     // grid, not the plateau. Reporting "9 values tie" when 2,962 consecutive
@@ -176,11 +239,18 @@ export function fit(panel, feeds, referenceAt, opts = {}) {
     improved = false; pass++;
     for (let i = 0; i < feeds.length; i++) {
       improved = sweep(`${feeds[i]} max_age`, cand.perFeed[i],
-        (p, v) => ({ ...p, rules: p.rules.map((r, j) => (j === i ? { max_age: v } : r)) })) || improved;
+        (p, v) => ({ ...p, rules: p.rules.map((r, j) => (j === i ? { max_age: v } : r)) }),
+        stats.feeds[i].ageP99) || improved;
     }
-    improved = sweep('divergence', cand.div, (p, v) => ({ ...p, max_divergence_bps: v })) || improved;
+    improved = sweep('divergence', cand.div, (p, v) => ({ ...p, max_divergence_bps: v }),
+      stats.spreadP99) || improved;
+    // Quorum keeps the median rule: for it, larger is STRICTER, so a "floor"
+    // drawn from observed behaviour would mean the opposite thing. It has been
+    // uniquely identified on every panel measured here anyway.
     improved = sweep('quorum', Array.from({ length: feeds.length }, (_, i) => i + 1),
       (p, v) => ({ ...p, min_quorum: v })) || improved;
+    improved = sweep('jump', cand.jump, (p, v) => ({ ...p, max_jump_bps: v }),
+      stats.moveP99) || improved;
   }
   return { policy: best, net: bestNet, stats, trail, passes: pass, identified };
 }

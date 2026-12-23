@@ -13,7 +13,7 @@ so nobody can wave a bad policy through.
 **Live demo** — <https://cyber-nd.github.io/stellar-parrot/> reads the deployed contract
 from testnet RPC in your browser. No backend, no key, nothing to install.
 
-**Live on Stellar testnet** — `CCPDEX3LWTZNTA6NERVHFJBTG36N4EM5R47KGCPTCQGGDHRVWZCZ6ON3`
+**Live on Stellar testnet** — `CBGOWMXPF6QKOKS3KT4R5VMU2CLMKBDABQDSS52LJPIOLV43U2Q3Y4AE`
 
 Every score below is from the **fault-injected** evaluation (simulated), because
 on unfaulted mainnet data every policy ties at 1000 and no real-data score can
@@ -21,17 +21,31 @@ rank them. The *transactions* are real; the *numbers inside them* are simulated.
 
 | what happened | receipt |
 |---|---|
-| contract deployed | [`bc71535b…`](https://stellar.expert/explorer/testnet/tx/bc71535be1dd31dc4f72c8fffc58d00909f60cb2fe751f98660d4d00cb1f3dfa) |
-| seeded with the hand-typed baseline, `net_per_1k = 313` *(simulated)* | [`7c4a2163…`](https://stellar.expert/explorer/testnet/tx/7c4a2163911773f45180b17ee295572d4d0aeb2681688b6d689f17cd6cd49702) |
-| learned policy proposed, scored 940 *(simulated)*, **promoted to v2** | [`cb0f88c5…`](https://stellar.expert/explorer/testnet/tx/cb0f88c5063ae2243dc5726ed4c2846f9b2554a0f3d9b565a1d256ecb36f1a16) — `{"needed":319,"offered":940,"promoted":true}` |
-| a candidate scoring 950 — better, not by enough | [`b00620a1…`](https://stellar.expert/explorer/testnet/tx/b00620a1c61cbc2b61c8be1a6e5b73a9cb727de7bb4936ed96192c82aaf88954) — `{"needed":958,"offered":950,"promoted":false}`, `refusals() = 1` |
+| contract deployed | [`6d4cc6c0…`](https://stellar.expert/explorer/testnet/tx/6d4cc6c0a730b3863e711e45dd17472c1bb488c5e6e21ce0fe43e1b956c2a1b0) |
+| seeded with the hand-typed baseline, `net_per_1k = 313` *(simulated)* | [`e9a70c5c…`](https://stellar.expert/explorer/testnet/tx/e9a70c5c60f2b17e5875a487ebd08d421843fe723f9c229cc7ee05f572e15cbe) |
+| learned policy proposed, scored 739 *(simulated)*, **promoted to v2** | [`e485e2a0…`](https://stellar.expert/explorer/testnet/tx/e485e2a095ddd51d5f89e4ee1c4e8abf82b1d076970f5e38c984d9b1db1ae409) — `{"needed":319,"offered":739,"promoted":true}` |
+| **`read` executed for real**, fetching live feeds and storing what it accepted | [`6c951c8e…`](https://stellar.expert/explorer/testnet/tx/6c951c8e9efd96ea3c80573742588e67f38450a8c887c2ed226f1f6df154d9ee) — `{"accepted":true,"price":"11445656003077","used":1}` |
+| a candidate scoring 750 — better, not by enough | [`9d12e754…`](https://stellar.expert/explorer/testnet/tx/9d12e754979e392aab7c7e4efac66aebf38557a2df589bf78e10228aab86046b) — `{"needed":753,"offered":750,"promoted":false}`, `refusals() = 1` |
 | a policy with `min_quorum = 0` | `Error(Contract, #5)` — uninstallable |
 | a policy claiming `net_per_1k = i128::MAX` | `Error(Contract, #6)` — scores are bounded |
+| a policy with `max_jump_bps = 0` | `Error(Contract, #7)` — would halt the market for ever |
+
+That fourth row is the one to look at. `read` is a **state-changing** call: it
+fetched prices from the Reflector feeds, judged them, and wrote the accepted
+price down as the reference the next reading will be measured against.
+
+```bash
+stellar contract invoke --id CBGOWMXPF6QKOKS3KT4R5VMU2CLMKBDABQDSS52LJPIOLV43U2Q3Y4AE \
+  --network testnet --send=no -- last_seen --asset '{"Other":"XLM"}'
+```
+
+returns `{"price":"11445656003077","timestamp":1798031828}` — the guard's
+memory, on chain.
 
 **`read(asset)` is the call a consumer should make**, and it works right now:
 
 ```bash
-stellar contract invoke --id CCPDEX3LWTZNTA6NERVHFJBTG36N4EM5R47KGCPTCQGGDHRVWZCZ6ON3 \
+stellar contract invoke --id CBGOWMXPF6QKOKS3KT4R5VMU2CLMKBDABQDSS52LJPIOLV43U2Q3Y4AE \
   --network testnet --send=no -- read --asset '{"Other":"XLM"}'
 ```
 
@@ -39,37 +53,45 @@ It returns the guard's verdict on prices **it fetched itself** from the feed
 addresses in the policy, timed by the ledger's own clock. Nothing is supplied
 by the caller but the asset.
 
-The first four rows are real testnet transactions, linked above. The last two
+The first five rows are real testnet transactions, linked above. The last three
 are contract behaviour, not transactions: nothing was submitted, because
 `propose` checks the admin signature before it checks the policy. They are
 provable by read-only simulation and by the contract tests
-(`quorum_zero_must_not_be_installable`, `a_score_above_what_the_scorer_can_produce_is_rejected`).
+(`quorum_zero_must_not_be_installable`, `a_score_above_what_the_scorer_can_produce_is_rejected`,
+`a_zero_jump_bound_must_not_be_installable`).
 
 **The build is reproducible, and that is two commands to check:**
 
 ```bash
 stellar contract build
-stellar contract fetch --id CCPDEX3LWTZNTA6NERVHFJBTG36N4EM5R47KGCPTCQGGDHRVWZCZ6ON3 --network testnet --out-file onchain.wasm
+stellar contract fetch --id CBGOWMXPF6QKOKS3KT4R5VMU2CLMKBDABQDSS52LJPIOLV43U2Q3Y4AE --network testnet --out-file onchain.wasm
 shasum -a 256 target/wasm32v1-none/release/stellar_parrot_guard.wasm onchain.wasm
 ```
 
-Both print `ab4e2d7ec41f379c6a6ffceb51c5eda51c435f0c1e59f5fed581b9c1a20d889c`.
+Both print `cd1cf992e6771ad802d9ad1ac9784e8987919b6b784193b4157ab12bb59ead79`.
 
 **Where the deployed thresholds came from.** The live policy is
-`reflector-cex 3480s, reflector-dex 1860s, 100 bps, quorum 1`, and
-`npm run publish` reproduces exactly those numbers
+`reflector-cex 3480s, reflector-dex 1860s, div 520 bps, quorum 1, jump 84 bps`,
+and `npm run publish` reproduces exactly those numbers
 ([`docs/publish-output.txt`](docs/publish-output.txt)). They differ from the
 `ages=[600,3480,480]s` in [`docs/report-output.txt`](docs/report-output.txt)
 because the report fits three *mainnet* feeds while the testnet contract holds
 rules for the two that work on testnet — same fitter, different rule set.
 
-**There is a previous deployment, and it is left on chain on purpose.**
-[`CC3W6TIJ…`](https://stellar.expert/explorer/testnet/contract/CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z3AOSO)
-was the live guard until an outside reviewer found that one feed could satisfy
-the quorum by repeating itself. Its transaction history is real and still
-readable; it is simply superseded. What it cannot do is accept a fix — Soroban
-contracts here have no upgrade path, so correcting the acceptance rule means a
-new address. [What was wrong with it](#what-an-outside-review-found) is below.
+**Two earlier deployments are left on chain on purpose.** Soroban gives these
+contracts no upgrade path, so every change to the acceptance rule is a new
+address, and each of these was forced by a finding rather than by taste:
+
+| contract | why it was replaced |
+|---|---|
+| [`CC3W6TIJ…`](https://stellar.expert/explorer/testnet/contract/CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z3AOSO) | one feed could satisfy the quorum by repeating itself, and the duplicate collapsed the spread to zero |
+| [`CCPDEX3L…`](https://stellar.expert/explorer/testnet/contract/CCPDEX3LWTZNTA6NERVHFJBTG36N4EM5R47KGCPTCQGGDHRVWZCZ6ON3) | no price history, so one feed's 100× move was unchecked |
+| **`CBGOWMXP…`** | live |
+
+Their transaction histories are real and still readable. `npm run parity` sends
+vectors that the first one fails and the current one passes, which is what a
+regression proof should look like.
+[What the review found](#what-an-outside-review-found) is below.
 
 ---
 
@@ -152,7 +174,7 @@ project does not help them. That conclusion is supported by its own data.
 
 Two halves.
 
-**On chain** (`contracts/guard`, Rust, 37 tests) holds the live policy: a
+**On chain** (`contracts/guard`, Rust, 45 tests) holds the live policy: a
 per-feed staleness tolerance, a cross-feed divergence band, and a quorum. Given
 quotes it drops the stale, the non-positive and the future-dated, checks quorum,
 takes the median, and refuses if the survivors disagree by more than the band.
@@ -219,7 +241,7 @@ git clone https://github.com/cyber-ND/stellar-parrot && cd stellar-parrot/offcha
 ```
 
 That runs the unit tests, the mutation tests, the leakage proof, a live re-read
-of every mainnet feed's own metadata, and 21 parity vectors through the
+of every mainnet feed's own metadata, and 28 parity vectors through the
 **deployed** contract and the JS mirror. It needs network, because three of
 those five steps read live contracts. It exits non-zero if any of them fails.
 
@@ -243,7 +265,7 @@ npm run site          # http://localhost:8411   (PORT=8477 npm run site to move 
 The contract tests (from the repo root, not `offchain/`):
 
 ```bash
-cargo test -p stellar-parrot-guard     # 37 tests
+cargo test -p stellar-parrot-guard     # 45 tests
 ```
 
 Everything else:
@@ -252,8 +274,8 @@ Everything else:
 npm run feeds        # re-read every mainnet feed's own decimals/resolution/base
 npm run divergence   # the table above, from the committed snapshot
 npm run leakage      # proves train/test separation, and catches its own cheaters
-npm run parity       # 21 vectors through the LIVE contract and the JS mirror
-npm run test         # 34 unit tests over the code that produces the numbers
+npm run parity       # 28 vectors through the LIVE contract and the JS mirror
+npm run test         # 41 unit tests over the code that produces the numbers
 npm run mutants      # breaks the pipeline 27 ways, demands the tests notice
 npm run accuracy     # grade the feeds against exchange spot they do not produce
 npm run honest       # the whole evaluation under both reference labels at once
@@ -301,17 +323,82 @@ across the deployment boundary — `npm run parity` sends three duplicate vector
 and the **old** contract disagrees with the mirror on all three.
 
 **4. There is no price history, so a single feed's 100× jump is unchecked.**
-**Not fixed.** This one is still live and it is worse than it sounds, because
-the deployed quorum is 1 and only one of the two testnet feeds carries XLM in a
-form the policy can query. Run the `read` command above and you get
-`"used":1,"spread_bps":0` — a single feed, accepted, with nothing to check it
-against. If `reflector-cex` printed 100× tomorrow, this guard would pass it on.
+*Fixed*, and it turned into the most interesting result in the project.
 
-A real fix needs a `max_jump_bps` in the policy and a stored last-accepted
-price, which means a new policy field, a mirror change, a fitted threshold and
-a re-measurement of every number in `RESULTS.md`. I would rather leave it
-documented than ship an unmeasured constant into the one place this project
-spends its whole argument attacking unmeasured constants.
+`Policy` gained `max_jump_bps`: how far the accepted price may move from the
+last price **this guard accepted**. The contract stores that reference under
+`DataKey::Last(asset)`, writes it only on acceptance — a refused price must not
+become the justification for the next one — and `read` enforces it on the
+ledger's clock. `max_jump_bps = 0` is uninstallable, the same way `min_quorum =
+0` is: it would accept one price and halt the market for ever.
+
+The fitter learns the bound from measured tick-to-tick movement, the same way
+it learns staleness from measured cadence. **XLM moves at most 39 bps between
+ticks** across 1,293 observations, median 0.
+
+### What it is worth, which is not what I expected
+
+`npm run decompose` and `npm run decompose:usdc`:
+
+| faults on, held out | XLM (3 feeds) | USDC (1 live feed) |
+|---|---|---|
+| learned | **956** | **968** |
+| learned, jump guard disabled | 956 | **667** |
+| learned, divergence band disabled | 956 | 968 |
+| jump guard alone, nothing else | 956 | 968 |
+| accept everything | 535 | 667 |
+
+**On XLM the jump guard is worth nothing**, because the divergence band already
+catches those faults — the two are interchangeable, and either alone gets the
+whole 956. **On USDC it is worth everything**: +301, and the band there is
+worth exactly zero. That is not a coincidence, it is the structure. A
+cross-feed band needs feeds to compare; USDC has one live feed, so its spread
+is always zero and the band can never fire. The jump guard is the only check
+that works when you have one source, which is also the situation the deployed
+testnet policy is in (`read` returns `used: 1`).
+
+So RESULTS' long-standing conclusion — *"USDC: the baseline wins"* — is now
+**false on the held-out fault evaluation**, for the first time since this
+project started. It is still true prequentially (553 against 691), and that is
+in RESULTS unchanged.
+
+### And it exposed something worse than itself
+
+Adding the dimension made the **deployed** score go *down*: the two-feed
+testnet panel scored 940 before the jump guard and scores **739** after. The
+guard is not the culprit. Here are four policies on that panel:
+
+| policy | fit window | held out |
+|---|---|---|
+| what the fitter now picks (`div=520, jump=84`) | 971 | **739** |
+| what it picked before (`div=100`, no jump) | 971 | **940** |
+| `div=100` **and** `jump=84` | 971 | 940 |
+| `jump=84` only | 971 | 739 |
+
+**All four are tied at 971 on the window the fitter can see.** They differ by
+201 points on the window it cannot. The extra dimension did not break
+anything — it moved the fitter to a different member of an in-sample tie, and
+the tie-break rule picked one that disables the band.
+
+This project has been reporting those plateaus as `NOT IDENTIFIED` and treating
+it as a modest caveat about interpretation. It is not modest. **The tie-break
+is deciding 201 points of out-of-sample score**, which is more than most of the
+differences this document argues about. A tie in-sample is not a tie out of
+sample, and `identified` has been quietly reporting the place where the result
+is actually determined.
+
+The obvious repair — among tied values take the tightest that is still at least
+what the data was measured doing — was tried. It fails for a reason worth
+keeping: the floor is a percentile of the *fitting* window, and that window
+contains the injected faults, so p99 of a contaminated sample is the
+contamination. It yields a 416 bps divergence floor and scores 758. The attempt
+is in `learn.mjs` as the unused `floor` argument, with the reasoning.
+
+Three more tweaks suggested themselves. None was tried, because choosing a
+tie-break by how it scores on the window used to judge it is fitting to the
+test set, and that is the exact failure this repository exists to argue about.
+The deployed policy is what the pipeline produces under its own documented
+rule: `div=520, jump=84`, scoring 739.
 
 ## What is still weak
 
@@ -405,7 +492,22 @@ SDK to make the warning go away.
 
 ## Mistakes left on the record
 
-From the fourth review round, which was the worst:
+From the outside review of the contract, which was the most damaging round:
+
+- **The plateaus were never harmless.** Four policies tie at 971 on the fitting
+  window and range over 201 points out of sample. The project has been printing
+  `NOT IDENTIFIED` since the third audit and treating it as a note about
+  interpretation; it is where the result is being decided. Found only because
+  adding a sixth parameter made the deployed score *fall* from 940 to 739.
+- **The parity band vectors had gone stale, and the suite's own self-check
+  caught it.** Three vectors crafted for a 100 bps band stopped sitting on the
+  boundary when the deployed band moved to 520. This is the first time one of
+  these checks has caught a staleness instead of being told about it — and it
+  only worked because a previous round made the self-check real. The vectors
+  are derived from the deployed policy now, by binary search, because the first
+  attempt stepped by 1 where one unit moves the spread by 1e-8 bps.
+
+From the fourth review round:
 
 - **The leakage proof covered one of four pipelines.** It read `heldOutSplit`
   only, while `honest.mjs`, `curve.mjs` and `publish.mjs` each hand-rolled their
@@ -457,7 +559,7 @@ From the fourth review round, which was the worst:
   result rested on it. Found by an outside audit, not by me.
 - The learned band that was never learned, published as a derived result.
 - Ten of twenty mutations to the contract once left all 17 tests green,
-  including deleting `require_auth`. There are 37 tests now and that set is
+  including deleting `require_auth`. There are 45 tests now and that set is
   covered.
 - `feeds.mjs` printed ✗ on a mismatch and exited 0. `parity.mjs` never produced
   a spread exactly equal to the band, so a mirror broken at that boundary

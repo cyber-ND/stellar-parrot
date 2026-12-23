@@ -10,12 +10,13 @@ XLM — 1294 ticks, feeds: redstone, reflector-cex, reflector-dex
 fit 632 ticks · embargo 30 ticks (30min) · score 632 ticks
 
 REAL DATA ONLY (measured)
-  learned on first half: ages=[600,480,480]s div=50bps quorum=1
+  learned on first half: ages=[600,480,480]s div=50bps quorum=1 jump=100bps
     redstone max_age           picked   600  — the plateau has NO UPPER EDGE: every value above 3600 tested scores the same  NOT IDENTIFIED
     reflector-cex max_age      picked   480  — the plateau has NO UPPER EDGE: every value above 3600 tested scores the same  NOT IDENTIFIED
     reflector-dex max_age      picked   480  — the plateau has NO UPPER EDGE: every value above 3600 tested scores the same  NOT IDENTIFIED
     divergence                 picked    50  — the plateau has NO UPPER EDGE: every value above 500 tested scores the same  NOT IDENTIFIED
     quorum                     picked     1  — uniquely best
+    jump                       picked   100  — the plateau has NO UPPER EDGE: every value above 1000000000 tested scores the same  NOT IDENTIFIED
   learned, held out          net=  1000  usable=  632 wrong=   0 halt=    0  unscorable=0
   hand-typed v1, held out    net=   987  usable=  628 wrong=   0 halt=    4  unscorable=0
   accept everything, held out net=  1000  usable=  632 wrong=   0 halt=    0  unscorable=0
@@ -23,12 +24,13 @@ REAL DATA ONLY (measured)
 
 WITH INJECTED FAULTS (simulated, not measured)
   10 fault episodes in the scoring half: jump×5 dropout×1 freeze×4
-  learned on faulted first half: ages=[600,480,1860]s div=99bps quorum=1
+  learned on faulted first half: ages=[600,480,1860]s div=99bps quorum=1 jump=100bps
     redstone max_age           picked   600  — the plateau has NO UPPER EDGE: every value above 3600 tested scores the same  NOT IDENTIFIED
     reflector-cex max_age      picked   480  — the plateau has NO UPPER EDGE: every value above 3600 tested scores the same  NOT IDENTIFIED
     reflector-dex max_age      picked  1860  — the plateau has NO UPPER EDGE: every value above 6660 tested scores the same  NOT IDENTIFIED
     divergence                 picked    99  — the plateau has NO UPPER EDGE: every value above 500 tested scores the same  NOT IDENTIFIED
     quorum                     picked     1  — uniquely best
+    jump                       picked   100  — the plateau has NO UPPER EDGE: every value above 1000000000 tested scores the same  NOT IDENTIFIED
   learned, held out          net=   956  usable=  618 wrong=   0 halt=   14  unscorable=0
   hand-typed v1, held out    net=   525  usable=  482 wrong=   0 halt=  150  unscorable=0
   accept everything, held out net=   535  usable=  618 wrong=  14 halt=    0  unscorable=0
@@ -39,18 +41,19 @@ PREQUENTIAL (what it would have done, faults on, simulated)
   learned, prequential       net=   980  usable=  984 wrong=   0 halt=   10
   hand-typed, same ticks     net=   511  usable=  751 wrong=   0 halt=  243  unscorable=0
   accept everything, same    net=   789  usable=  984 wrong=  10 halt=    0  unscorable=0
-  final live policy: ages=[600,3480,480]s div=100bps quorum=1
+  final live policy: ages=[600,3480,480]s div=793bps quorum=1 jump=99bps
 
 ==============================================================================
 USDC — 1289 ticks, feeds: redstone, reflector-cex
 fit 629 ticks · embargo 30 ticks (30min) · score 630 ticks
 
 REAL DATA ONLY (measured)
-  learned on first half: ages=[600,480]s div=25bps quorum=1
+  learned on first half: ages=[600,480]s div=25bps quorum=1 jump=40bps
     redstone max_age           picked   600  — the plateau has NO UPPER EDGE: every value above 3600 tested scores the same  NOT IDENTIFIED
     reflector-cex max_age      picked   480  — the plateau has NO UPPER EDGE: every value above 3600 tested scores the same  NOT IDENTIFIED
     divergence                 picked    25  — the plateau has NO UPPER EDGE: every value above 500 tested scores the same  NOT IDENTIFIED
     quorum                     picked     1  — uniquely best
+    jump                       picked    40  — the plateau has NO UPPER EDGE: every value above 1000000000 tested scores the same  NOT IDENTIFIED
   learned, held out          net=  1000  usable=  630 wrong=   0 halt=    0  unscorable=0
   hand-typed v1, held out    net=  -959  usable=   13 wrong=   0 halt=  617  unscorable=0
   accept everything, held out net=  1000  usable=  630 wrong=   0 halt=    0  unscorable=0
@@ -58,20 +61,21 @@ REAL DATA ONLY (measured)
 
 WITH INJECTED FAULTS (simulated, not measured)
   6 fault episodes in the scoring half: jump×4 freeze×2
-  learned on faulted first half: ages=[600,3600]s div=25bps quorum=1
+  learned on faulted first half: ages=[600,3600]s div=25bps quorum=1 jump=30bps
     redstone max_age           picked   600  — the plateau has NO UPPER EDGE: every value above 3600 tested scores the same  NOT IDENTIFIED
     reflector-cex max_age      picked  3600  — the plateau has NO UPPER EDGE: every value above 6660 tested scores the same  NOT IDENTIFIED
     divergence                 picked    25  — the plateau has NO UPPER EDGE: every value above 500 tested scores the same  NOT IDENTIFIED
     quorum                     picked     1  — uniquely best
-  learned, held out          net=   667  usable=  620 wrong=  10 halt=    0  unscorable=0
+    jump                       picked    30  — the plateau has NO UPPER EDGE: every value above 1000000000 tested scores the same  NOT IDENTIFIED
+  learned, held out          net=   968  usable=  620 wrong=   0 halt=   10  unscorable=0
   hand-typed v1, held out    net=  -959  usable=   13 wrong=   0 halt=  617  unscorable=0
   accept everything, held out net=   667  usable=  620 wrong=  10 halt=    0  unscorable=0
-  concentration: halts by reason {}; error on ACCEPTED prices p99=543bps worst=910bps
+  concentration: halts by reason {"jump":10}; error on ACCEPTED prices p99=4bps worst=4bps
 
 PREQUENTIAL (what it would have done, faults on, simulated)
   9 refits, 2 promotions accepted by the margin rule
-  learned, prequential       net=   515  usable=  768 wrong=   2 halt=  219
+  learned, prequential       net=   553  usable=  768 wrong=   0 halt=  221
   hand-typed, same ticks     net=  -994  usable=    3 wrong=   0 halt=  986  unscorable=0
   accept everything, same    net=   691  usable=  931 wrong=  10 halt=   48  unscorable=0
-  final live policy: ages=[600,3780]s div=25bps quorum=1
+  final live policy: ages=[600,3780]s div=25bps quorum=1 jump=50bps
 

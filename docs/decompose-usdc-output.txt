@@ -1,0 +1,13 @@
+USDC — 2 feeds, faults on, held out
+
+learned                                        net=  968 usable=620 wrong=0 halt=10
+learned, jump guard DISABLED                   net=  667 usable=620 wrong=10 halt=0
+learned, divergence band DISABLED              net=  968 usable=620 wrong=0 halt=10
+jump guard ALONE (q=1, nothing else)           net=  968 usable=620 wrong=0 halt=10
+hand-typed as published (300s/100bps/q=2)      net= -959 usable=13 wrong=0 halt=617
+hand-typed but quorum=1                        net=  476 usable=560 wrong=10 halt=60
+band only (no staleness, 100bps, q=1)          net=  667 usable=620 wrong=10 halt=0
+staleness only (300s, no band, q=1)            net=  476 usable=560 wrong=10 halt=60
+accept everything                              net=  667 usable=620 wrong=10 halt=0
+
+learned policy: [600,3600] div=25 q=1 jump=30

@@ -18,30 +18,39 @@ To run it yourself:
 git clone https://github.com/cyber-ND/stellar-parrot && cd stellar-parrot/offchain && npm install && npm run check
 ```
 
-`npm run check` must exit 0. It runs 34 unit tests, 27 mutation tests, the
-leakage proof, a live re-read of every mainnet feed's metadata, and 21 parity
+`npm run check` must exit 0. It runs 41 unit tests, 33 mutation tests, the
+leakage proof, a live re-read of every mainnet feed's metadata, and 28 parity
 vectors through the deployed contract. It needs network.
 
 ```bash
 cd offchain && npm run --silent report   # reproduces ../docs/report-output.txt byte for byte (--silent: npm's banner breaks cmp)
 cd offchain && npm run site     # the front page at http://localhost:8411
-cargo test -p stellar-parrot-guard   # 37 contract tests, from the repo root
+cargo test -p stellar-parrot-guard   # 45 contract tests, from the repo root
 ```
 
 ## On chain
 
-Testnet contract `CCPDEX3LWTZNTA6NERVHFJBTG36N4EM5R47KGCPTCQGGDHRVWZCZ6ON3`,
-wasm sha256 `ab4e2d7ec41f379c6a6ffceb51c5eda51c435f0c1e59f5fed581b9c1a20d889c`.
+Testnet contract `CBGOWMXPF6QKOKS3KT4R5VMU2CLMKBDABQDSS52LJPIOLV43U2Q3Y4AE`,
+wasm sha256 `cd1cf992e6771ad802d9ad1ac9784e8987919b6b784193b4157ab12bb59ead79`.
 
 ```bash
 # the policy in force
-stellar contract invoke --id CCPDEX3LWTZNTA6NERVHFJBTG36N4EM5R47KGCPTCQGGDHRVWZCZ6ON3 \
+stellar contract invoke --id CBGOWMXPF6QKOKS3KT4R5VMU2CLMKBDABQDSS52LJPIOLV43U2Q3Y4AE \
   --network testnet --source-account <yours> -- current
 
 # the call a consumer should make: prices the CONTRACT fetches, ledger clock
-stellar contract invoke --id CCPDEX3LWTZNTA6NERVHFJBTG36N4EM5R47KGCPTCQGGDHRVWZCZ6ON3 \
+stellar contract invoke --id CBGOWMXPF6QKOKS3KT4R5VMU2CLMKBDABQDSS52LJPIOLV43U2Q3Y4AE \
   --network testnet --send=no -- read --asset '{"Other":"XLM"}'
+
+# what the guard last accepted: the reference its jump bound is measured from
+stellar contract invoke --id CBGOWMXPF6QKOKS3KT4R5VMU2CLMKBDABQDSS52LJPIOLV43U2Q3Y4AE \
+  --network testnet --send=no -- last_seen --asset '{"Other":"XLM"}'
 ```
+
+`read` WRITES. Simulating it (`--send=no`) returns the verdict without storing
+anything; submitting it stores the accepted price as the reference for the next
+reading. `evaluate_since(quotes, now, last_price, last_ts)` is the pure form,
+and it is what the parity vectors use to test a stateful rule without state.
 
 `evaluate(quotes, now)` also exists and is what the mirror reproduces, but it
 takes both the prices and the clock from the caller. It is for simulating a
@@ -83,14 +92,16 @@ The project's own claims, in the order they are most likely to be wrong:
    the contract refused it. The brake cannot distinguish a rival policy from a
    corrected measurement, and the chain is stuck one bug behind the code with
    no override. `RESULTS.md` → "The brake defends the number it was given".
-5. **One feed's 100x jump is unchecked, and that is live.** There is no price
-   history, no bound on how far a reading may move. The deployed quorum is 1
-   and only one testnet feed answers for XLM, so
-   `read --asset '{"Other":"XLM"}'` returns `used: 1, spread_bps: 0` — a single
-   feed, accepted, with nothing checking it. Found by an outside reviewer and
-   **not fixed**: see `README.md` → "What an outside review found" for what a
-   fix would cost.
-6. **The thresholds are not identified.** The divergence plateau starts at 39
+5. **The tie-break is worth more than most of the results.** Four policies tie
+   at 971 on the fitting window and span 201 points out of sample; the rule
+   that picks among them chose the worse one, and the deployed score is 739
+   where 940 was available. Every `NOT IDENTIFIED` in the report is pointing at
+   this. `RESULTS.md` → "The plateaus are where the result is actually decided".
+6. **The jump guard is worth nothing on XLM.** It is worth +301 on USDC, where
+   one live feed makes the divergence band structurally useless. Same
+   parameter, opposite verdicts: `npm run decompose` and `npm run
+   decompose:usdc`. Do not read the USDC result as evidence for the XLM one.
+7. **The thresholds are not identified.** The divergence plateau starts at 39
    and has no upper edge; a scan to 3000 counts 2,962 contiguous ties and a scan
    to 4000 counts 3,962, so the count is the scan's ceiling, not the plateau's.
    `npm run report` prints `NO UPPER EDGE`; it does not print a count.

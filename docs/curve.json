@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-23T08:53:10.242Z",
+  "generated": "2026-12-23T13:15:41.926Z",
   "asset": "XLM",
   "feeds": [
     "redstone",
@@ -321,6 +321,26 @@
       "flat": false,
       "unbounded": false,
       "gridMax": 1
+    },
+    "jump": {
+      "tied": [
+        33,
+        38,
+        50,
+        57,
+        95,
+        100,
+        190,
+        200,
+        500,
+        1000,
+        1000000000
+      ],
+      "picked": 100,
+      "net": 1000,
+      "flat": true,
+      "unbounded": true,
+      "gridMax": 1000000000
     }
   },
   "realData": {
