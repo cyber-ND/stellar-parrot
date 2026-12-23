@@ -1,0 +1,57 @@
+# AGENTS.md
+
+Run instructions and a map of what to check, for a reviewer — human or agent.
+
+## How to run
+
+Node and, for the contract tests, a Rust toolchain. Checked on Node v26.14.0 /
+npm 11.21.3 and rustc 1.100.1. No API keys, no `.env`, no environment
+variables: every chain read is an unauthenticated `simulateTransaction`, which
+needs no account and costs nothing.
+
+```bash
+git clone https://github.com/cyber-ND/stellar-parrot && cd stellar-parrot/offchain && npm install && npm run check
+```
+
+`npm run check` must exit 0. It runs 29 unit tests, 21 mutation tests, the
+leakage proof, a live re-read of every mainnet feed's metadata, and 16 parity
+vectors through the deployed contract. It needs network.
+
+```bash
+cd offchain && npm run report   # reproduces ../docs/report-output.txt byte for byte, no network
+cd offchain && npm run site     # the front page at http://localhost:8411
+cargo test -p stellar-parrot-guard   # 25 contract tests, from the repo root
+```
+
+## On chain
+
+Testnet contract `CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z3AOSO`,
+wasm sha256 `dda81ab9da17971b7a2283addc20eecb582c15eec021061f8e539d449e2c1e30`.
+
+```bash
+stellar contract invoke --id CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z3AOSO \
+  --network testnet --source-account <yours> -- current
+```
+
+Transaction hashes for init, promotion, refusal and the two rejected proposals
+are in the README's receipt table, each linked to stellar.expert.
+
+## What to be sceptical of
+
+The project's own claims, in the order they are most likely to be wrong:
+
+1. **The headline fault result is simulated.** Scores of 956 vs 525 come from
+   injected faults whose magnitude (100–1000 bps) sits above the detection
+   threshold. Between 81 and 99 bps the guard *loses* to accept-everything in
+   6 of 20 seeds. `README.md` → "What is still weak".
+2. **Two reference labels disagree.** Against the feeds' own median, nothing is
+   ever materially wrong. Against Coinbase spot, three ticks are. `npm run
+   honest` prints both side by side. The second is the real one.
+3. **The on-chain score is self-reported.** `propose` compares a number the
+   submitter supplies. It is bounded and compared, never verified.
+4. **The thresholds are not identified.** 2,962 contiguous divergence bands
+   score identically and the plateau has no upper edge. `npm run report`
+   prints this.
+
+Every figure in `RESULTS.md` names the command that regenerates it. If a claim
+has no command next to it, treat it as not done.

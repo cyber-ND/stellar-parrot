@@ -258,6 +258,15 @@ windows by whoever submitted them. The margin is a brake, not a proof.
 **`propose` requires the admin's signature.** This is not an autonomous loop;
 it is a loop with a human holding the pen.
 
+**`npm install` reports two high-severity advisories.** Both are the same
+transitive `axios` issue inside `@stellar/stellar-sdk`. 17.5.0 is the newest
+release there is, and `npm audit fix --force` does not fix it — it *downgrades*
+to 15.0.0, a breaking change, and the advisory flags that line too. The SDK is
+imported by exactly two scripts (`feeds.mjs`, `parity.mjs`), both of which only
+read public contracts with a throwaway keypair, so there is nothing of yours for
+it to lose. Left as it is, and said out loud, rather than pinned to an older
+SDK to make the warning go away.
+
 ## Mistakes left on the record
 
 - The fault floor equalling the detection threshold — the whole simulated
