@@ -179,31 +179,52 @@ async function readChain() {
   const kp = S.Keypair.random();                       // never funded, never signs
   const src = new S.Account(kp.publicKey(), '0');
 
-  const call = async (fn) => {
+  // The SEP-40 asset identifier, built the way the feeds expect it:
+  // an enum variant, which on the wire is a vec of [symbol, symbol].
+  const assetSymbol = (sym) => S.xdr.ScVal.scvVec([
+    S.nativeToScVal('Other', { type: 'symbol' }),
+    S.nativeToScVal(sym, { type: 'symbol' }),
+  ]);
+
+  const call = async (fn, args = []) => {
     const tx = new S.TransactionBuilder(src, { fee: '100', networkPassphrase: S.Networks.TESTNET })
-      .addOperation(new S.Contract(CONTRACT).call(fn))
+      .addOperation(new S.Contract(CONTRACT).call(fn, ...args))
       .setTimeout(30).build();
     const sim = await server.simulateTransaction(tx);
     if (S.rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
     return S.scValToNative(sim.result.retval);
   };
 
-  const [policy, refusals] = await Promise.all([call('current'), call('refusals')]);
-  return { policy, refusals };
+  const [policy, refusals, last] = await Promise.all([
+    call('current'),
+    call('refusals'),
+    // the jump guard's reference: what this contract last ACCEPTED on chain.
+    // Zero until someone submits a real `read` — simulation does not store.
+    call('last_seen', [assetSymbol('XLM')]).catch(() => null),
+  ]);
+  return { policy, refusals, last };
 }
 
-readChain().then(({ policy, refusals }) => {
+readChain().then(({ policy, refusals, last }) => {
   el('cid').innerHTML = `contract <a href="${EXPLORER}">${CONTRACT}</a>`;
   el('chain').innerHTML =
     stat('live policy', 'v' + policy.version, 'good') +
     stat('score it reported', policy.net_per_1k + ' /1k', 'warn') +
     stat('candidates refused', refusals, refusals > 0 ? 'warn' : '') +
     stat('divergence band', policy.max_divergence_bps + ' bps') +
-    stat('quorum', policy.min_quorum);
+    stat('quorum', policy.min_quorum) +
+    stat('jump bound', policy.max_jump_bps >= 1e9 ? 'none' : policy.max_jump_bps + ' bps',
+      policy.max_jump_bps >= 1e9 ? 'warn' : '');
 
   el('rules').innerHTML = '<table><tr><th>feed</th><th style="text-align:right">max age</th></tr>' +
     policy.rules.map((r) => `<tr><td class="mono" style="font-size:11.5px">${r.feed}</td>` +
-      `<td class="num">${r.max_age}s</td></tr>`).join('') + '</table>';
+      `<td class="num">${r.max_age}s</td></tr>`).join('') + '</table>' +
+    (last && BigInt(last.price) > 0n
+      ? `<p class="note">The guard's own memory: it last accepted ` +
+        `<strong>${(Number(last.price) / 1e14).toFixed(6)}</strong> at ` +
+        `${new Date(Number(last.timestamp) * 1000).toISOString().replace('T', ' ').slice(0, 19)} UTC. ` +
+        `The jump bound above is measured from that number, and a refused price never replaces it.</p>`
+      : '');
 }).catch((e) => {
   el('cid').innerHTML = `<span class="bad">could not reach testnet RPC (${e.message}).</span> ` +
     `The contract is still there: <a href="${EXPLORER}">view it on stellar.expert</a>.`;
