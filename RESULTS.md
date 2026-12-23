@@ -303,11 +303,18 @@ stored by the contract as self-reported fact. The margin rule asks for
 This is not a bug in the contract; it is the brake doing exactly what it was
 written to do. It is a flaw in the **design**, and I did not see it coming:
 
-> **A promotion rule driven by self-reported scores can only ratchet upward.**
-> Correct a measurement bug in a direction that lowers your score, and the
-> corrected policy can never replace the inflated one. The contract has no
-> concept of "the previous score was measured wrong" — only `propose`, which
-> compares two numbers it cannot verify.
+> **The margin rule cannot tell a better policy from a corrected measurement.**
+> It demands a 2% improvement over a number it has no way to verify. A revision
+> whose entire purpose is to replace a figure now known to have been computed
+> with a leak is judged by the same bar as a rival policy — and 940 against a
+> leaked 938 is not a 2% improvement, so the wrong number stays.
+
+Note what the two scores say: the fix barely moved the result (938 → 940). That
+is the trap. A correction that *changes the answer a lot* would clear the margin
+and install itself; a correction that merely replaces a bad measurement with a
+good one of roughly the same size is exactly the case the brake rejects. The
+contract has no concept of "the previous score was measured wrong" — only
+`propose`, which compares two numbers it cannot check.
 
 There is no admin override, no rollback, no re-scoring entry point. That was a
 deliberate choice — the whole pitch is that nobody can wave a policy through —

@@ -66,13 +66,14 @@ The project's own claims, in the order they are most likely to be wrong:
 3. **Two reference labels disagree.** Against the feeds' own median, nothing is
    ever materially wrong. Against Coinbase spot, three ticks are. `npm run
    honest` prints both side by side. The second is the real one.
-4. **The on-chain score is self-reported, and it ratchets.** `propose` compares
+4. **The on-chain score is self-reported, and it sticks.** `propose` compares
    a number the submitter supplies; it is bounded and compared, never verified.
-   This has already bitten: fixing a train/test leak *lowered* the fitter's
-   score, so the corrected policy (940) can no longer clear the margin set by
-   the incumbent's pre-fix 938 (needs 956). The chain is stuck one bug behind
-   the code, by design, with no override. `RESULTS.md` → "The brake defends the
-   number it was given".
+   This has already bitten. After a train/test leak was fixed the corrected
+   policy scores 940, against an incumbent 938 that the *leaking* pipeline
+   produced — a real improvement, but not the 2% the margin rule demands, so
+   the contract refused it. The brake cannot distinguish a rival policy from a
+   corrected measurement, and the chain is stuck one bug behind the code with
+   no override. `RESULTS.md` → "The brake defends the number it was given".
 5. **The thresholds are not identified.** The divergence plateau starts at 39
    and has no upper edge; a scan to 3000 counts 2,962 contiguous ties and a scan
    to 4000 counts 3,962, so the count is the scan's ceiling, not the plateau's.

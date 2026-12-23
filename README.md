@@ -56,7 +56,7 @@ Run `npm run publish` today, though, and the second number is **1860s**, not
 policy is the output of the pipeline *before* the train/test leak in the
 prequential refit was fixed. **The chain carries that bug's footprint, and it
 cannot be corrected in place.** See
-[the ratchet](RESULTS.md#the-brake-defends-the-number-it-was-given-even-when-that-number-was-wrong):
+[why](RESULTS.md#the-brake-defends-the-number-it-was-given-even-when-that-number-was-wrong):
 the corrected policy was proposed, scored 940, and the contract refused it
 because the incumbent's inflated 938 puts the bar at 956. That refusal is the
 fourth receipt above.
@@ -368,12 +368,13 @@ From the fourth review round, which was the worst:
 - **`tolBps` had no mutation coverage.** Setting the constant that defines
   "wrong" to 500 erased the project's result while the suite still printed
   "21/21 mutants caught".
-- **The chain cannot be corrected.** Fixing the leak lowered the fitter's score
-  to 940; the incumbent's pre-fix 938 sets the margin bar at 956, so the
-  corrected policy was proposed and **refused** — receipt `17eb1bb6…` above. A
-  promotion rule on self-reported scores only ratchets upward, and this one has
-  no override. The deployed policy is one bug behind the published code, on
-  purpose, and that is now documented rather than quietly re-deployed over.
+- **The chain cannot be corrected.** After the leak fix the fitter's policy
+  scores 940 against an incumbent 938 that the leaking pipeline produced. Better
+  — but not the 2% the margin rule demands, so the corrected policy was proposed
+  and **refused** (receipt `17eb1bb6…` above). The brake cannot tell a rival
+  policy from a corrected measurement, and there is no override. The deployed
+  policy is one bug behind the published code, permanently, and that is
+  documented rather than quietly re-deployed over.
 - **"Accepts strict improvements only" was dead code.** The guard called a
   property the function never returns, so it was always true and ties were
   always taken. That sentence was the published explanation for why the 100 bps
