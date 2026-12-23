@@ -9,6 +9,11 @@ npm 11.21.3 and rustc 1.100.1. No API keys, no `.env`, no environment
 variables: every chain read is an unauthenticated `simulateTransaction`, which
 needs no account and costs nothing.
 
+Nothing to install, if you only want to look: <https://cyber-nd.github.io/stellar-parrot/>
+reads the live contract from your browser.
+
+To run it yourself:
+
 ```bash
 git clone https://github.com/cyber-ND/stellar-parrot && cd stellar-parrot/offchain && npm install && npm run check
 ```

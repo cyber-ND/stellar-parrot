@@ -10,6 +10,9 @@ once by someone guessing. Stellar Parrot measures the feeds instead, fits the
 thresholds to what it measured, and puts the promotion decision in a contract
 so nobody can wave a bad policy through.
 
+**Live demo** — <https://cyber-nd.github.io/stellar-parrot/> reads the deployed contract
+from testnet RPC in your browser. No backend, no key, nothing to install.
+
 **Live on Stellar testnet** — `CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z3AOSO`
 
 Every score below is from the **fault-injected** evaluation (simulated), because
@@ -133,7 +136,8 @@ Results, baselines beside every figure, in [RESULTS.md](RESULTS.md).
 
 ## The front page
 
-`cd offchain && npm run site` → <http://localhost:8411>
+<https://cyber-nd.github.io/stellar-parrot/> — or `cd offchain && npm run site`
+for the same page at <http://localhost:8411>.
 
 It reads the deployed contract **live from testnet RPC in your browser** — no
 backend and no key. The contract panel is live; the curve and the tables below
