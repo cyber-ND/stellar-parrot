@@ -144,26 +144,61 @@ depends on is just a line going up.
 
 ## How to run it
 
+**What you need.** Node and, for the contract tests, a Rust toolchain. Built
+and checked on Node v26.14.0 / npm 11.21.3 and rustc 1.100.1 — those are the
+versions these commands are known to pass on, not a claimed minimum. No API
+keys, no `.env`, no environment variables at all: every chain read is an unauthenticated
+`simulateTransaction` against a public RPC endpoint, which costs nothing and
+needs no account.
+
+The one command, from a clean clone:
+
 ```bash
-cargo test -p stellar-parrot-guard     # 25 contract tests
-cd offchain && npm install
+git clone https://github.com/cyber-ND/stellar-parrot && cd stellar-parrot/offchain && npm install && npm run check
+```
+
+That runs the unit tests, the mutation tests, the leakage proof, a live re-read
+of every mainnet feed's own metadata, and 16 parity vectors through the
+**deployed** contract and the JS mirror. It needs network, because three of
+those five steps read live contracts. It exits non-zero if any of them fails.
+
+To see the result the project argues about:
+
+```bash
+npm run report        # held-out, prequential, every baseline — no network, committed snapshot only
+```
+
+It reproduces [`docs/report-output.txt`](docs/report-output.txt) byte for byte.
+
+The front page, which reads the live contract from your browser:
+
+```bash
+npm run site          # http://localhost:8411
+```
+
+The contract tests (from the repo root, not `offchain/`):
+
+```bash
+cargo test -p stellar-parrot-guard     # 25 tests
+```
+
+Everything else:
+
+```bash
 npm run feeds        # re-read every mainnet feed's own decimals/resolution/base
 npm run divergence   # the table above, from the committed snapshot
-npm run report       # held-out, prequential, every baseline
 npm run leakage      # proves train/test separation, and catches its own cheaters
 npm run parity       # 16 vectors through the LIVE contract and the JS mirror
 npm run test         # 29 unit tests over the code that produces the numbers
 npm run mutants      # breaks the pipeline 21 ways, demands the tests notice
+npm run accuracy     # grade the feeds against exchange spot they do not produce
+npm run honest       # the whole evaluation under both reference labels at once
 npm run publish      # dry run: what would be proposed, and the order check
 npm run curve        # regenerate docs/curve.json
-npm run site         # serve the front page
 ```
 
-`npm run check` runs the tests, the mutants, the leakage proof, the live feed
-registry and parity against the deployed contract in one go.
-
-`npm run report` reproduces [`docs/report-output.txt`](docs/report-output.txt)
-byte for byte.
+Scripts that need network: `check`, `feeds`, `parity`, `publish`, `independent`.
+The rest read only the committed snapshot in `data/`.
 
 ## What is still weak
 
