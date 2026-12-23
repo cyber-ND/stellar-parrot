@@ -37,11 +37,25 @@ function quotesToScVal(quotes) {
 const NOW = 1_800_000_000;
 const P = 11_076_363_868_028n;
 
-/** Edge cases first: boundaries are where a mirror drifts. */
-const VECTORS = [
+/**
+ * Edge cases first: boundaries are where a mirror drifts.
+ *
+ * The freshness boundary is derived from the policy that is actually deployed.
+ * It used to be hardcoded at 300 s, which was the hand-typed `max_age` of the
+ * very first deployment. Every promotion since moved the real boundary — it is
+ * 3480 s now — so the two vectors named for it sat deep inside the fresh
+ * region and tested nothing. A mirror broken at the freshness edge would have
+ * passed them.
+ */
+const buildVectors = (onchain) => {
+  const age0 = onchain.rules[0].max_age;
+  const age1 = onchain.rules[1]?.max_age ?? age0;
+  return [
   { name: 'three agreeing, all fresh',       quotes: [[0, P, NOW - 60], [1, P + 7_000_000_000n, NOW - 60], [2, P - 16_000_000_000n, NOW - 30]] },
-  { name: 'exactly at max_age',              quotes: [[0, P, NOW - 300], [1, P, NOW - 300]] },
-  { name: 'one second past max_age',         quotes: [[0, P, NOW - 301], [1, P, NOW - 300]] },
+  { name: `exactly at max_age (${age0}s)`,   quotes: [[0, P, NOW - age0], [1, P, NOW - age1]] },
+  { name: `one second past (${age0 + 1}s)`,  quotes: [[0, P, NOW - age0 - 1], [1, P, NOW - age1]] },
+  { name: 'each feed at its own boundary',   quotes: [[0, P, NOW - age0], [1, P, NOW - age1]] },
+  { name: 'feed 1 past its own, feed 0 not', quotes: [[0, P, NOW - age0], [1, P, NOW - age1 - 1]] },
   { name: 'below quorum',                    quotes: [[0, P, NOW - 60]] },
   { name: 'zero price excluded',             quotes: [[0, 0n, NOW - 60], [1, P, NOW - 60]] },
   { name: 'negative price excluded',         quotes: [[0, -P, NOW - 60], [1, P, NOW - 60]] },
@@ -55,10 +69,17 @@ const VECTORS = [
   // and a real median comparison, not one the spread rule rejects first
   { name: 'even count, median rounds down',  quotes: [[0, 10_000n, NOW - 60], [1, 10_001n, NOW - 60]] },
   { name: 'wild outlier, three feeds',       quotes: [[0, P, NOW - 60], [1, P, NOW - 60], [2, P * 9n, NOW - 60]] },
+  // The hole an outside reviewer found: one feed repeating itself used to
+  // satisfy the quorum AND show a spread of zero. These three fail against any
+  // build without per-feed deduplication, which is the point of having them.
+  { name: 'same feed twice, quorum bypass',  quotes: [[0, P, NOW - 60], [0, P, NOW - 60]] },
+  { name: 'duplicate must not shrink spread',quotes: [[0, 10_000n, NOW - 60], [0, 10_000n, NOW - 60], [1, 10_200n, NOW - 60]] },
+  { name: 'first fresh quote per feed wins', quotes: [[0, P, NOW - 60], [0, P * 9n, NOW - 120], [1, P, NOW - 60]] },
   { name: 'empty',                           quotes: [] },
   { name: 'all stale',                       quotes: [[0, P, NOW - 5000], [1, P, NOW - 5000]] },
   { name: 'tiny prices',                     quotes: [[0, 1n, NOW - 60], [1, 1n, NOW - 60]] },
-];
+  ];
+};
 
 const server = makeServer(NETWORK);
 
@@ -70,6 +91,7 @@ const onchain = {
   max_divergence_bps: Number(cur.value.max_divergence_bps),
   min_quorum: Number(cur.value.min_quorum),
 };
+const VECTORS = buildVectors(onchain);
 console.log(`policy v${cur.value.version} read from ${CONTRACT}`);
 console.log(`  rules=${onchain.rules.map((r) => r.max_age + 's').join(' ')}  divergence=${onchain.max_divergence_bps}bps  quorum=${onchain.min_quorum}\n`);
 

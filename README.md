@@ -13,7 +13,7 @@ so nobody can wave a bad policy through.
 **Live demo** — <https://cyber-nd.github.io/stellar-parrot/> reads the deployed contract
 from testnet RPC in your browser. No backend, no key, nothing to install.
 
-**Live on Stellar testnet** — `CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z3AOSO`
+**Live on Stellar testnet** — `CCPDEX3LWTZNTA6NERVHFJBTG36N4EM5R47KGCPTCQGGDHRVWZCZ6ON3`
 
 Every score below is from the **fault-injected** evaluation (simulated), because
 on unfaulted mainnet data every policy ties at 1000 and no real-data score can
@@ -21,12 +21,23 @@ rank them. The *transactions* are real; the *numbers inside them* are simulated.
 
 | what happened | receipt |
 |---|---|
-| seeded with the hand-typed baseline, `net_per_1k = 297` *(simulated)* | [`a0ef5d3e…`](https://stellar.expert/explorer/testnet/tx/a0ef5d3e4f7af384a44f6a991b7308b34f88d0e4eb2cfce0796aeafcbd01ae9a) |
-| learned policy proposed, scored 938 *(simulated)*, **promoted to v2** | [`eed8fcf3…`](https://stellar.expert/explorer/testnet/tx/eed8fcf3b112574de5b83587c3abda741fd2b8f6ffb4ffca5c38d0c3a7712966) — `{"needed":302,"offered":938,"promoted":true}` |
-| a candidate scoring 950 — better, not by enough | [`c1c12fd9…`](https://stellar.expert/explorer/testnet/tx/c1c12fd9ea0324a971cef3fa861020768b9782ce4ef659bf26fa28a1a47c6f55) — `refused`, incumbent untouched |
-| **the corrected policy proposed, scored 940** *(simulated)*, **refused** | [`17eb1bb6…`](https://stellar.expert/explorer/testnet/tx/17eb1bb616a046a4806f3c2c9600d3ff23b4cdd8327d07e8b4152e42262f4cc7) — `{"needed":956,"offered":940,"promoted":false}`, `refusals() = 2` |
+| contract deployed | [`bc71535b…`](https://stellar.expert/explorer/testnet/tx/bc71535be1dd31dc4f72c8fffc58d00909f60cb2fe751f98660d4d00cb1f3dfa) |
+| seeded with the hand-typed baseline, `net_per_1k = 313` *(simulated)* | [`7c4a2163…`](https://stellar.expert/explorer/testnet/tx/7c4a2163911773f45180b17ee295572d4d0aeb2681688b6d689f17cd6cd49702) |
+| learned policy proposed, scored 940 *(simulated)*, **promoted to v2** | [`cb0f88c5…`](https://stellar.expert/explorer/testnet/tx/cb0f88c5063ae2243dc5726ed4c2846f9b2554a0f3d9b565a1d256ecb36f1a16) — `{"needed":319,"offered":940,"promoted":true}` |
+| a candidate scoring 950 — better, not by enough | [`b00620a1…`](https://stellar.expert/explorer/testnet/tx/b00620a1c61cbc2b61c8be1a6e5b73a9cb727de7bb4936ed96192c82aaf88954) — `{"needed":958,"offered":950,"promoted":false}`, `refusals() = 1` |
 | a policy with `min_quorum = 0` | `Error(Contract, #5)` — uninstallable |
 | a policy claiming `net_per_1k = i128::MAX` | `Error(Contract, #6)` — scores are bounded |
+
+**`read(asset)` is the call a consumer should make**, and it works right now:
+
+```bash
+stellar contract invoke --id CCPDEX3LWTZNTA6NERVHFJBTG36N4EM5R47KGCPTCQGGDHRVWZCZ6ON3 \
+  --network testnet --send=no -- read --asset '{"Other":"XLM"}'
+```
+
+It returns the guard's verdict on prices **it fetched itself** from the feed
+addresses in the policy, timed by the ledger's own clock. Nothing is supplied
+by the caller but the asset.
 
 The first four rows are real testnet transactions, linked above. The last two
 are contract behaviour, not transactions: nothing was submitted, because
@@ -38,28 +49,27 @@ provable by read-only simulation and by the contract tests
 
 ```bash
 stellar contract build
-stellar contract fetch --id CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z3AOSO --network testnet --out-file onchain.wasm
+stellar contract fetch --id CCPDEX3LWTZNTA6NERVHFJBTG36N4EM5R47KGCPTCQGGDHRVWZCZ6ON3 --network testnet --out-file onchain.wasm
 shasum -a 256 target/wasm32v1-none/release/stellar_parrot_guard.wasm onchain.wasm
 ```
 
-Both print `dda81ab9da17971b7a2283addc20eecb582c15eec021061f8e539d449e2c1e30`.
+Both print `ab4e2d7ec41f379c6a6ffceb51c5eda51c435f0c1e59f5fed581b9c1a20d889c`.
 
-**Where the deployed thresholds came from, and why they no longer match.**
-The live policy is `reflector-cex 3480s, reflector-dex 1920s, 100 bps,
-quorum 1`. It came from `npm run publish`. It differs from the
+**Where the deployed thresholds came from.** The live policy is
+`reflector-cex 3480s, reflector-dex 1860s, 100 bps, quorum 1`, and
+`npm run publish` reproduces exactly those numbers
+([`docs/publish-output.txt`](docs/publish-output.txt)). They differ from the
 `ages=[600,3480,480]s` in [`docs/report-output.txt`](docs/report-output.txt)
 because the report fits three *mainnet* feeds while the testnet contract holds
-rules for the two feeds that work on testnet — same fitter, different rule set.
+rules for the two that work on testnet — same fitter, different rule set.
 
-Run `npm run publish` today, though, and the second number is **1860s**, not
-1920s ([`docs/publish-output.txt`](docs/publish-output.txt)). The deployed
-policy is the output of the pipeline *before* the train/test leak in the
-prequential refit was fixed. **The chain carries that bug's footprint, and it
-cannot be corrected in place.** See
-[why](RESULTS.md#the-brake-defends-the-number-it-was-given-even-when-that-number-was-wrong):
-the corrected policy was proposed, scored 940, and the contract refused it
-because the incumbent's inflated 938 puts the bar at 956. That refusal is the
-fourth receipt above.
+**There is a previous deployment, and it is left on chain on purpose.**
+[`CC3W6TIJ…`](https://stellar.expert/explorer/testnet/contract/CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z3AOSO)
+was the live guard until an outside reviewer found that one feed could satisfy
+the quorum by repeating itself. Its transaction history is real and still
+readable; it is simply superseded. What it cannot do is accept a fix — Soroban
+contracts here have no upgrade path, so correcting the acceptance rule means a
+new address. [What was wrong with it](#what-an-outside-review-found) is below.
 
 ---
 
@@ -254,6 +264,55 @@ npm run curve        # regenerate docs/curve.json
 Scripts that need network: `check`, `feeds`, `parity`, `publish`, `independent`.
 The rest read only the committed snapshot in `data/`.
 
+## What an outside review found
+
+A reviewer read the contract and said a lending protocol could not safely rely
+on it. Four findings; all four were real, and I had a test reproducing each
+before changing a line.
+
+**1. `evaluate` trusted the caller's prices.** `FeedRule::feed` — the oracle
+address — was declared in the policy struct and **never read**. There were zero
+cross-contract calls in the whole contract. The guard was a calculator applied
+to whatever numbers you handed it, and the stored addresses were decoration
+that looked like provenance.
+
+*Fixed:* `read(asset)` fetches `lastprice` from each rule's own feed address.
+`evaluate` is kept, because simulating a policy against historical quotes is a
+real use and it is what parity and the front page do — but its doc comment now
+says plainly that it reasons faithfully about fiction, and that a consumer must
+call `read`.
+
+**2. It trusted the caller's clock.** `evaluate(quotes, now)` checked freshness
+against a caller-supplied `now`. `env.ledger().timestamp()` appeared nowhere in
+it. Backdate `now` and a two-hour-old price is fresh.
+
+*Fixed in `read`*, which takes no clock. There is a test that does the attack:
+the same stale pair is accepted by `evaluate` with a chosen `now` and refused
+by `read` on the same ledger.
+
+**3. One feed could fill the quorum by repeating itself.** The worst of the
+four, because it defeated *both* of this guard's mechanisms at once. Quotes
+were counted, not feeds. Send `feed_index 0` twice and `used` was 2 — and since
+the two copies agree exactly, the divergence band saw a spread of **zero**.
+A quorum of two and a 50 bps band, both satisfied by one feed talking to itself.
+
+*Fixed:* one opinion per feed, first fresh quote wins. This one is visible
+across the deployment boundary — `npm run parity` sends three duplicate vectors
+and the **old** contract disagrees with the mirror on all three.
+
+**4. There is no price history, so a single feed's 100× jump is unchecked.**
+**Not fixed.** This one is still live and it is worse than it sounds, because
+the deployed quorum is 1 and only one of the two testnet feeds carries XLM in a
+form the policy can query. Run the `read` command above and you get
+`"used":1,"spread_bps":0` — a single feed, accepted, with nothing to check it
+against. If `reflector-cex` printed 100× tomorrow, this guard would pass it on.
+
+A real fix needs a `max_jump_bps` in the policy and a stored last-accepted
+price, which means a new policy field, a mirror change, a fitted threshold and
+a re-measurement of every number in `RESULTS.md`. I would rather leave it
+documented than ship an unmeasured constant into the one place this project
+spends its whole argument attacking unmeasured constants.
+
 ## What is still weak
 
 **Only the quorum is identified, and the plateaus have no upper edge.** Every
@@ -368,13 +427,26 @@ From the fourth review round, which was the worst:
 - **`tolBps` had no mutation coverage.** Setting the constant that defines
   "wrong" to 500 erased the project's result while the suite still printed
   "21/21 mutants caught".
-- **The chain cannot be corrected.** After the leak fix the fitter's policy
-  scores 940 against an incumbent 938 that the leaking pipeline produced. Better
-  — but not the 2% the margin rule demands, so the corrected policy was proposed
-  and **refused** (receipt `17eb1bb6…` above). The brake cannot tell a rival
-  policy from a corrected measurement, and there is no override. The deployed
-  policy is one bug behind the published code, permanently, and that is
-  documented rather than quietly re-deployed over.
+- **The brake cannot tell a correction from a rival.** On the previous
+  deployment the leak fix produced a policy scoring 940 against an incumbent 938
+  that the *leaking* pipeline had produced. Better — but not the 2% the margin
+  rule demands, so the contract
+  [refused its own author's correction](https://stellar.expert/explorer/testnet/tx/17eb1bb616a046a4806f3c2c9600d3ff23b4cdd8327d07e8b4152e42262f4cc7).
+  A correction that moves the answer a lot installs itself; one that replaces a
+  bad number with a good one of the same size does not. Still true of the
+  current contract — the redeploy sidestepped it rather than solving it.
+- **The feed addresses were never called, and nobody noticed for four review
+  rounds.** Three independent audits, a parity suite, a leakage proof and a
+  mutation runner all passed over a `pub feed: Address` that no line of code
+  read. Every one of those checks tested whether the arithmetic was right. None
+  asked where the numbers came from. See
+  [what an outside review found](#what-an-outside-review-found).
+- **The parity boundary vectors had drifted off the boundary.** Two vectors
+  named "exactly at max_age" and "one second past" were pinned to 300 s — the
+  hand-typed `max_age` of the first deployment. Every promotion since moved the
+  real boundary to 3480 s, so both sat deep inside the fresh region testing
+  nothing, while printing their reassuring names. They are derived from the
+  deployed policy now.
 - **"Accepts strict improvements only" was dead code.** The guard called a
   property the function never returns, so it was always true and ties were
   always taken. That sentence was the published explanation for why the 100 bps

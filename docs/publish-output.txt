@@ -1,4 +1,4 @@
-contract CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z3AOSO
+contract CCPDEX3LWTZNTA6NERVHFJBTG36N4EM5R47KGCPTCQGGDHRVWZCZ6ON3
 on-chain rule order : reflector-cex, reflector-dex
 off-chain panel order: reflector-cex, reflector-dex
 order check: PASS — rule i means the same feed on both sides
@@ -12,10 +12,11 @@ candidate: reflector-cex=3480s reflector-dex=1860s div=100bps quorum=1
   divergence               100  NOT IDENTIFIED (2 values tie)
   quorum                   1  uniquely best
 
-incumbent v2 scores 938; the margin rule needs 956.
-  940 < 956: the contract WILL REFUSE this, and the incumbent stays.
-  That is not a bug in the candidate. The incumbent's score is self-reported
-  and was produced by an earlier, leaking pipeline; the brake now defends it.
+incumbent v2 scores 940; the margin rule needs 958.
+  940 < 958: the contract WILL REFUSE this, and the incumbent stays.
+  The candidate IS the live policy — same rules, same band, same quorum. A
+  policy cannot clear a margin over itself, so a steady state looks like a
+  refusal here. That is the brake working, not a disagreement.
 
 dry run. re-run with --send to submit:
 

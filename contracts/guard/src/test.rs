@@ -485,3 +485,267 @@ fn the_promotion_boundary_is_exact_at_needed_not_merely_above_the_incumbent() {
     assert_eq!(client.propose(&exactly).promoted, true, "105 meets the margin exactly");
     assert_eq!(client.current().version, 2);
 }
+
+// ---------------------------------------------------------------------------
+// Four holes an outside reviewer found in `evaluate`, written as tests before
+// anything was changed. Each one FAILED on the code as published.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn one_feed_must_not_be_able_to_fill_the_quorum_by_repeating_itself() {
+    let env = Env::default();
+    let (client, _) = setup(&env, 100, 2, 100);
+    let now = 1_000_000u64;
+
+    // The same feed, twice. Quorum is 2. Nothing else is supplied.
+    let mut quotes: Vec<Quote> = Vec::new(&env);
+    quotes.push_back(q(0, 11_076_363_868_028, now - 60));
+    quotes.push_back(q(0, 11_076_363_868_028, now - 60));
+
+    let v = client.evaluate(&quotes, &now);
+    assert_eq!(v.used, 1, "a repeated feed must count once");
+    assert!(!v.accepted, "one feed cannot satisfy a quorum of two");
+    assert_eq!(v.reason, symbol_short!("quorum"));
+}
+
+#[test]
+fn repeating_a_feed_must_not_collapse_the_spread_either() {
+    let env = Env::default();
+    let (client, _) = setup(&env, 50, 2, 100);
+    let now = 1_000_000u64;
+
+    // Two feeds 200 bps apart — well outside the 50 bps band — plus a third
+    // quote duplicating the low one. Counting the duplicate drags the median
+    // down and is the shape of a cheap price-pin.
+    let mut quotes: Vec<Quote> = Vec::new(&env);
+    quotes.push_back(q(0, 10_000_000_000_000, now - 60));
+    quotes.push_back(q(0, 10_000_000_000_000, now - 60));
+    quotes.push_back(q(1, 10_200_000_000_000, now - 60));
+
+    let v = client.evaluate(&quotes, &now);
+    assert_eq!(v.used, 2, "the duplicate must not become a third opinion");
+    assert!(!v.accepted, "200 bps apart must still breach a 50 bps band");
+}
+
+#[test]
+fn the_first_fresh_quote_from_a_feed_is_the_one_that_counts() {
+    let env = Env::default();
+    let (client, _) = setup(&env, 100, 1, 100);
+    let now = 1_000_000u64;
+
+    // A stale duplicate must not displace the fresh quote that came first,
+    // and must not be silently dropped in a way that loses the feed entirely.
+    let mut quotes: Vec<Quote> = Vec::new(&env);
+    quotes.push_back(q(0, 11_000_000_000_000, now - 60));
+    quotes.push_back(q(0, 99_000_000_000_000, now - 599));
+
+    let v = client.evaluate(&quotes, &now);
+    assert!(v.accepted);
+    assert_eq!(v.used, 1);
+    assert_eq!(v.price, 11_000_000_000_000);
+}
+
+// ---------------------------------------------------------------------------
+// `read` — the entry point that fetches prices itself. These tests exist to
+// prove the two things `evaluate` could never prove: that the stored feed
+// address is actually called, and that the clock is the ledger's, not the
+// caller's.
+// ---------------------------------------------------------------------------
+
+#[contract]
+pub struct MockOracle;
+
+#[contractimpl]
+impl MockOracle {
+    pub fn arm(env: Env, price: i128, timestamp: u64) {
+        env.storage().instance().set(&symbol_short!("p"), &(price, timestamp));
+    }
+    pub fn lastprice(env: Env, asset: Asset) -> Option<PriceData> {
+        let _ = asset;
+        env.storage()
+            .instance()
+            .get::<Symbol, (i128, u64)>(&symbol_short!("p"))
+            .map(|(price, timestamp)| PriceData { price, timestamp })
+    }
+}
+
+/// A feed that is listed in the policy and answers nothing for this asset.
+#[contract]
+pub struct SilentOracle;
+
+#[contractimpl]
+impl SilentOracle {
+    pub fn lastprice(env: Env, asset: Asset) -> Option<PriceData> {
+        let _ = (env, asset);
+        None
+    }
+}
+
+/// A feed that is broken. It must not be able to take the guard down with it.
+#[contract]
+pub struct AngryOracle;
+
+#[contractimpl]
+impl AngryOracle {
+    pub fn lastprice(env: Env, asset: Asset) -> Option<PriceData> {
+        let _ = (env, asset);
+        panic!("this feed is having a bad day");
+    }
+}
+
+/// Install a policy whose rules point at real, callable oracle contracts.
+fn setup_read(
+    env: &Env,
+    feeds: &[(Address, u32)], // (oracle address, its own decimals)
+    max_div_bps: u32,
+    quorum: u32,
+) -> GuardClient<'static> {
+    let id = env.register(Guard, ());
+    let client = GuardClient::new(env, &id);
+    let admin = Address::generate(env);
+
+    let mut rules: Vec<FeedRule> = Vec::new(env);
+    for (addr, decimals) in feeds {
+        rules.push_back(FeedRule {
+            feed: addr.clone(),
+            max_age: 600,
+            decimals: *decimals,
+        });
+    }
+    let seed = Policy {
+        version: 0,
+        rules,
+        max_divergence_bps: max_div_bps,
+        min_quorum: quorum,
+        published_at: 0,
+        evidence: BytesN::from_array(env, &[0u8; 32]),
+        net_per_1k: 100,
+    };
+    client.mock_all_auths().init(&admin, &seed);
+    client
+}
+
+fn xlm(env: &Env) -> Asset {
+    Asset::Other(symbol_short!("XLM"))
+}
+
+#[test]
+fn read_fetches_from_the_feed_addresses_in_the_policy() {
+    let env = Env::default();
+    env.ledger().set_timestamp(1_000_000);
+
+    let a = env.register(MockOracle, ());
+    let b = env.register(MockOracle, ());
+    MockOracleClient::new(&env, &a).arm(&11_000_000_000_000, &(1_000_000 - 60));
+    MockOracleClient::new(&env, &b).arm(&11_020_000_000_000, &(1_000_000 - 60));
+
+    let client = setup_read(&env, &[(a, 14), (b, 14)], 100, 2);
+    let v = client.read(&xlm(&env));
+
+    assert!(v.accepted, "two fresh agreeing feeds must be accepted");
+    assert_eq!(v.used, 2, "both stored addresses must have been called");
+    assert_eq!(v.price, 11_010_000_000_000, "median of what the feeds said");
+}
+
+#[test]
+fn read_uses_the_ledgers_clock_so_a_stale_feed_cannot_be_made_fresh() {
+    let env = Env::default();
+    env.ledger().set_timestamp(1_000_000);
+
+    // Both feeds last published 2 hours ago, against a 600 s max_age.
+    let a = env.register(MockOracle, ());
+    let b = env.register(MockOracle, ());
+    MockOracleClient::new(&env, &a).arm(&11_000_000_000_000, &(1_000_000 - 7200));
+    MockOracleClient::new(&env, &b).arm(&11_020_000_000_000, &(1_000_000 - 7200));
+
+    let client = setup_read(&env, &[(a.clone(), 14), (b.clone(), 14)], 100, 1);
+
+    let v = client.read(&xlm(&env));
+    assert!(!v.accepted, "two-hour-old prices are not fresh");
+    assert_eq!(v.used, 0);
+
+    // The same data through `evaluate`, with a `now` of the caller's choosing,
+    // is accepted — which is exactly why a consumer must not use `evaluate`.
+    let mut quotes: Vec<Quote> = Vec::new(&env);
+    quotes.push_back(q(0, 11_000_000_000_000, 1_000_000 - 7200));
+    quotes.push_back(q(1, 11_020_000_000_000, 1_000_000 - 7200));
+    let lied = client.evaluate(&quotes, &(1_000_000 - 7200 + 60));
+    assert!(lied.accepted, "evaluate believes the clock it is handed");
+
+    // And `read` cannot be talked into it, because there is no clock argument.
+    let still = client.read(&xlm(&env));
+    assert!(!still.accepted);
+}
+
+#[test]
+fn a_feed_that_is_silent_or_broken_is_skipped_not_fatal() {
+    let env = Env::default();
+    env.ledger().set_timestamp(1_000_000);
+
+    let good = env.register(MockOracle, ());
+    MockOracleClient::new(&env, &good).arm(&11_000_000_000_000, &(1_000_000 - 60));
+    let silent = env.register(SilentOracle, ());
+    let angry = env.register(AngryOracle, ());
+
+    let client = setup_read(&env, &[(good, 14), (silent, 14), (angry, 14)], 100, 1);
+    let v = client.read(&xlm(&env));
+
+    assert!(v.accepted, "one healthy feed still satisfies a quorum of one");
+    assert_eq!(v.used, 1, "the silent and the broken feed are simply absent");
+    assert_eq!(v.price, 11_000_000_000_000);
+}
+
+#[test]
+fn a_quorum_the_live_feeds_cannot_meet_refuses_rather_than_inventing_one() {
+    let env = Env::default();
+    env.ledger().set_timestamp(1_000_000);
+
+    let good = env.register(MockOracle, ());
+    MockOracleClient::new(&env, &good).arm(&11_000_000_000_000, &(1_000_000 - 60));
+    let silent = env.register(SilentOracle, ());
+
+    let client = setup_read(&env, &[(good, 14), (silent, 14)], 100, 2);
+    let v = client.read(&xlm(&env));
+
+    assert!(!v.accepted);
+    assert_eq!(v.used, 1);
+    assert_eq!(v.reason, symbol_short!("quorum"));
+}
+
+#[test]
+fn read_normalises_each_feeds_own_decimals_before_comparing_them() {
+    let env = Env::default();
+    env.ledger().set_timestamp(1_000_000);
+
+    // The same price, 0.11, expressed at 14 decimals and at 8. Compared raw
+    // they differ by a factor of a million and no band would pass them.
+    let wide = env.register(MockOracle, ());
+    let narrow = env.register(MockOracle, ());
+    MockOracleClient::new(&env, &wide).arm(&11_000_000_000_000, &(1_000_000 - 60));
+    MockOracleClient::new(&env, &narrow).arm(&11_000_000, &(1_000_000 - 60));
+
+    let client = setup_read(&env, &[(wide, 14), (narrow, 8)], 10, 2);
+    let v = client.read(&xlm(&env));
+
+    assert!(v.accepted, "the same price at two precisions must agree");
+    assert_eq!(v.spread_bps, 0);
+    assert_eq!(v.price, 11_000_000_000_000);
+}
+
+#[test]
+fn read_still_refuses_feeds_that_genuinely_disagree() {
+    let env = Env::default();
+    env.ledger().set_timestamp(1_000_000);
+
+    let a = env.register(MockOracle, ());
+    let b = env.register(MockOracle, ());
+    MockOracleClient::new(&env, &a).arm(&11_000_000_000_000, &(1_000_000 - 60));
+    MockOracleClient::new(&env, &b).arm(&13_000_000_000_000, &(1_000_000 - 60)); // ~1800 bps
+
+    let client = setup_read(&env, &[(a, 14), (b, 14)], 100, 2);
+    let v = client.read(&xlm(&env));
+
+    assert!(!v.accepted);
+    assert_eq!(v.reason, symbol_short!("spread"));
+    assert_eq!(v.used, 2);
+}

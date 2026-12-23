@@ -262,7 +262,7 @@ counts is learned against accept-everything, and the learner loses.
 
 ## On chain
 
-Contract `CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z3AOSO`, testnet.
+Contract `CCPDEX3LWTZNTA6NERVHFJBTG36N4EM5R47KGCPTCQGGDHRVWZCZ6ON3`, testnet.
 The deployed policy covers exactly the two feeds its score was measured on —
 benchmarking one configuration and deploying another is how a result stops
 meaning anything.
@@ -273,12 +273,17 @@ inside them are simulated, and the contract cannot verify either.
 
 | step | outcome |
 |---|---|
-| `init` v1, hand-typed baseline | `net_per_1k = 297` |
-| `propose` the learned policy | `{"needed":302,"offered":938,"promoted":true}` → **v2** |
+| `init` v1, hand-typed baseline | `net_per_1k = 313` |
+| `propose` the learned policy | `{"needed":319,"offered":940,"promoted":true}` → **v2** |
 | `propose` a candidate scoring 950 | `refused`, `refusals() = 1`, incumbent still v2 |
-| `propose` the **corrected** policy after the leak fix | `{"needed":956,"offered":940,"promoted":false}` → **refused**, `refusals() = 2` |
 | `propose` with `min_quorum = 0` | `Error(Contract, #5)` |
 | `propose` with `net_per_1k = i128::MAX` | `Error(Contract, #6)` |
+| `read` the live Reflector feeds | `{"accepted":true,"price":"11424913056983","used":1,"spread_bps":0}` |
+
+The deployed policy is the pipeline's current output: `npm run publish` prints
+`reflector-cex=3480s reflector-dex=1860s div=100bps quorum=1`, net 940, and
+those are the numbers on chain. They did not match on the previous deployment —
+see below.
 
 That last one was a real defect: `min_quorum = 0` was installable and then
 trapped `evaluate` on an empty vector — a permanent denial of service reachable
@@ -287,18 +292,21 @@ as a test.
 
 ### The brake defends the number it was given, even when that number was wrong
 
-The fourth row is the most useful thing on this chain, and it was not planned.
+This happened on the **previous** deployment,
+[`CC3W6TIJ…`](https://stellar.expert/explorer/testnet/contract/CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z3AOSO),
+and it is the most useful thing either chain has produced.
 
 Fixing the one-sided embargo in the prequential refit changed what the fitter
-produces: `npm run publish` now offers `reflector-dex 1860s` where the deployed
-policy holds 1920s, and scores it **940** on the two-feed testnet panel. The
-incumbent on chain is **938** — a number produced by the *leaking* pipeline and
-stored by the contract as self-reported fact. The margin rule asks for
-`938 + 2% = 956`. So the corrected policy is **permanently ineligible**:
+produces: `reflector-dex 1860s` where that contract held 1920s, scoring **940**
+on the two-feed testnet panel. The incumbent there was **938** — a number the
+*leaking* pipeline produced, stored by the contract as self-reported fact. The
+margin rule asks for `938 + 2% = 956`, so the correction was refused:
 
 ```
 {"needed":"956","offered":"940","promoted":false,"reason":"notbetter","version":2}
 ```
+
+([receipt](https://stellar.expert/explorer/testnet/tx/17eb1bb616a046a4806f3c2c9600d3ff23b4cdd8327d07e8b4152e42262f4cc7))
 
 This is not a bug in the contract; it is the brake doing exactly what it was
 written to do. It is a flaw in the **design**, and I did not see it coming:
@@ -316,18 +324,35 @@ good one of roughly the same size is exactly the case the brake rejects. The
 contract has no concept of "the previous score was measured wrong" — only
 `propose`, which compares two numbers it cannot check.
 
-There is no admin override, no rollback, no re-scoring entry point. That was a
-deliberate choice — the whole pitch is that nobody can wave a policy through —
-and the cost of it is visible here: **the only way to install the corrected
-policy is to deploy a fresh contract**, which throws away the version history
-that makes the guard worth anything.
+**The current deployment sidesteps this rather than solving it.** A reviewer
+found a quorum bypass (below), the contract had to be rebuilt, and Soroban gave
+no upgrade path — so a fresh `init` set the corrected policy directly. That is
+luck, not a mechanism. The flaw is still in the code: propose a correction to
+*this* contract and the same thing happens.
 
-What a real version of this would need is an evidence commitment the chain can
-check — the `evidence` field exists in the `Policy` struct and is currently
-`0`×64, doing nothing — plus a path for the admin to retire a score whose
-evidence no longer verifies. Neither is built. The deployed contract and the
-published pipeline therefore disagree by 60 seconds on one `max_age`, on
-purpose, with the receipt above as the explanation.
+### What a reviewer found in the contract itself
+
+Four findings, all verified before anything was changed:
+
+| # | finding | status |
+|---|---|---|
+| 1 | `evaluate` never called the feeds; `FeedRule::feed` was declared and never read | fixed — `read(asset)` |
+| 2 | freshness was checked against a caller-supplied `now` | fixed — `read` uses `env.ledger().timestamp()` |
+| 3 | a repeated `feed_index` counted twice, filling the quorum **and** collapsing the spread to 0 | fixed — one opinion per feed |
+| 4 | no price history, so a single feed's 100× jump is unchecked | **not fixed** |
+
+Finding 3 deserves the attention. It defeated both of this guard's mechanisms
+with one duplicated quote, and no check in the repository could see it: parity
+compared the mirror against the chain and they were *both* wrong in the same
+way. The three duplicate vectors now in `npm run parity` disagree with the old
+contract and agree with the new one, which is what a regression proof should
+look like.
+
+Finding 4 is live. The deployed quorum is 1 and only one testnet feed answers
+for XLM, so `read` returns `used: 1, spread_bps: 0` — one feed, accepted, with
+nothing checking it. Fixing it properly means a `max_jump_bps` field, stored
+state, a fitted threshold and a re-measurement of every number above. It is
+documented instead, which is the honest version of not having done it.
 
 `npm run publish` reconciles the off-chain feed order (alphabetical) with the
 on-chain rule order (installation order) and **refuses to publish** if they
@@ -339,14 +364,27 @@ That refusal was verified against a deliberately reversed deployment.
 - `npm run leakage` — three separation checks, each run twice: once against the
   real system, once against a cheater built to violate it. All three catch
   their cheater.
-- `npm run parity` — 16 vectors through the **live contract** and the JS mirror,
+- `npm run parity` — 21 vectors through the **live contract** and the JS mirror,
   reading the policy from the chain. Includes a spread of exactly the band, and
   a self-check proving the vectors catch an off-by-one there. An earlier set
   never produced that value, so a mirror broken at the boundary passed 15/15.
+  The freshness-boundary vectors are now built from the **deployed** `max_age`
+  rather than a hardcoded 300 s: pinned to the first deployment's hand-typed
+  value, they had drifted 3,180 seconds inside the fresh region and were
+  testing nothing under their own names. Three duplicate-feed vectors were
+  added with the quorum fix, and they are the ones that separate the current
+  contract from its predecessor.
 - `npm run feeds` — re-reads every mainnet feed's own `decimals`, `resolution`
   and `base` and **exits non-zero** on a mismatch. It used to print ✗ and
   exit 0.
-- `cargo test` — 28 tests. Mutation testing found 10 of 20 contract mutations
-  surviving the original 17, including deleting `require_auth` from `propose`;
-  the new tests cover authorization, both boundary comparisons, and the margin
-  rate across the range `net_per_1k` can actually reach.
+- `cargo test` — 37 tests, including six that stand up mock oracle contracts
+  (healthy, silent, and one that panics) and make `read` call them, which is
+  the only way to prove the feed addresses are used at all. Three mutations
+  were run against the new ones to confirm they fail when the protection is
+  removed: deleting the per-feed dedup, making `normalise` a no-op, and
+  replacing the ledger clock with a constant. All three were caught.
+
+  Earlier rounds: mutation testing found 10 of 20 contract mutations surviving
+  the original 17, including deleting `require_auth` from `propose`. Those
+  tests cover authorization, both boundary comparisons, and the margin rate
+  across the range `net_per_1k` can actually reach.

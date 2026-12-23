@@ -26,12 +26,17 @@ export function median(sortedBig) {
  */
 export function evaluate(policy, quotes, now) {
   const fresh = [];
+  const seen = new Set();
   for (const q of quotes) {
     const rule = policy.rules[q.feed_index];
     if (!rule) continue;                       // feed this policy does not know
     if (q.price <= 0n) continue;               // advertised but not served
     if (q.timestamp > now) continue;           // a quote from the future
     if (now - q.timestamp > rule.max_age) continue;
+    // One opinion per feed, mirroring the contract. A repeated feed_index used
+    // to count twice on both sides, so parity agreed on the wrong answer.
+    if (seen.has(q.feed_index)) continue;
+    seen.add(q.feed_index);
     fresh.push(q.price);
   }
 

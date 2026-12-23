@@ -7,7 +7,7 @@
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, symbol_short, Address, BytesN, Env,
-    Symbol, Vec,
+    IntoVal, Symbol, Vec,
 };
 
 /// All prices handed to `evaluate` are normalised to this many decimals
@@ -44,6 +44,23 @@ pub enum GuardError {
     UnknownVersion = 4,
     BadQuorum = 5,
     ScoreOutOfRange = 6,
+}
+
+/// The asset identifier a SEP-40 oracle expects. Must match the feed's own
+/// definition exactly or the cross-contract call will not decode.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Asset {
+    Stellar(Address),
+    Other(Symbol),
+}
+
+/// What a SEP-40 oracle returns from `lastprice`.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PriceData {
+    pub price: i128,
+    pub timestamp: u64,
 }
 
 /// What the guard is willing to believe from one feed.
@@ -275,18 +292,84 @@ impl Guard {
         })
     }
 
-    /// Apply the live policy to a set of quotes.
+    /// Apply the live policy to quotes the CALLER supplies, at a time the
+    /// CALLER supplies.
     ///
-    /// Each quote is judged against its own feed's freshness rule, then the
-    /// survivors must reach quorum and agree within the divergence band.
+    /// Both of those are the caller's word. This function performs no feed
+    /// lookup and reads no clock: hand it invented prices or a backdated `now`
+    /// and it will reason faithfully about fiction. It is the policy
+    /// calculator — useful for simulating a policy against historical quotes,
+    /// which is exactly what `npm run parity` and the front page do, and what
+    /// the off-chain mirror reproduces.
+    ///
+    /// **A lending protocol must call `read` instead.** `read` fetches from
+    /// the feed addresses in the policy and uses the ledger's own timestamp.
     pub fn evaluate(env: Env, quotes: Vec<Quote>, now: u64) -> Result<Verdict, GuardError> {
         let policy: Policy = env
             .storage()
             .instance()
             .get(&DataKey::Current)
             .ok_or(GuardError::NotInitialised)?;
+        Ok(Self::judge(&env, &policy, &quotes, now))
+    }
 
+    /// Apply the live policy to prices this contract fetches ITSELF, at the
+    /// ledger's own time.
+    ///
+    /// This is the entry point a consumer should trust. The difference from
+    /// `evaluate` is the whole point:
+    ///
+    ///   * the prices come from the `feed` addresses stored in the policy, by
+    ///     cross-contract call. Until this existed, `FeedRule::feed` was
+    ///     declared and never read — a field that looked like provenance and
+    ///     provided none.
+    ///   * the clock is `env.ledger().timestamp()`, so a stale quote cannot be
+    ///     made to look fresh by choosing a convenient `now`.
+    ///
+    /// A feed that is absent, reverts, or has no price for this asset is
+    /// skipped rather than fatal: that is what the quorum is for.
+    pub fn read(env: Env, asset: Asset) -> Result<Verdict, GuardError> {
+        let policy: Policy = env
+            .storage()
+            .instance()
+            .get(&DataKey::Current)
+            .ok_or(GuardError::NotInitialised)?;
+
+        let now = env.ledger().timestamp();
+        let mut quotes: Vec<Quote> = Vec::new(&env);
+
+        for i in 0..policy.rules.len() {
+            let rule = policy.rules.get(i).unwrap();
+            let args = (asset.clone(),).into_val(&env);
+            let got = env.try_invoke_contract::<Option<PriceData>, soroban_sdk::Error>(
+                &rule.feed,
+                &symbol_short!("lastprice"),
+                args,
+            );
+            let pd = match got {
+                Ok(Ok(Some(p))) => p,
+                _ => continue, // down, missing, or silent about this asset
+            };
+            let price = match normalise(pd.price, rule.decimals) {
+                Some(p) => p,
+                None => continue, // precision we cannot represent; not a guess
+            };
+            quotes.push_back(Quote {
+                feed_index: i,
+                price,
+                timestamp: pd.timestamp,
+            });
+        }
+
+        Ok(Self::judge(&env, &policy, &quotes, now))
+    }
+
+    /// The acceptance rule itself, shared by both entry points so there is one
+    /// implementation to audit and one for the off-chain mirror to match.
+    fn judge(env: &Env, policy: &Policy, quotes: &Vec<Quote>, now: u64) -> Verdict {
+        let env = env.clone();
         let mut fresh: Vec<i128> = Vec::new(&env);
+        let mut seen: Vec<u32> = Vec::new(&env);
         for q in quotes.iter() {
             let rule = match policy.rules.get(q.feed_index) {
                 Some(r) => r,
@@ -301,6 +384,23 @@ impl Guard {
             if now - q.timestamp > rule.max_age {
                 continue;
             }
+            // ONE OPINION PER FEED. Without this a repeated `feed_index`
+            // counted again: a single feed could fill a quorum of two on its
+            // own, and because its two copies agree exactly, the divergence
+            // band saw a spread of zero. Both of this guard's mechanisms were
+            // defeated by sending the same quote twice. Found by an outside
+            // reviewer; the three `*_repeating_*` tests are the proof.
+            let mut already = false;
+            for s in seen.iter() {
+                if s == q.feed_index {
+                    already = true;
+                    break;
+                }
+            }
+            if already {
+                continue;
+            }
+            seen.push_back(q.feed_index);
             fresh.push_back(q.price);
         }
 
@@ -309,13 +409,13 @@ impl Guard {
         // check_quorum makes a zero quorum uninstallable, but a stored policy
         // must never be able to trap the contract regardless of how it got there.
         if used == 0 || used < policy.min_quorum {
-            return Ok(Verdict {
+            return Verdict {
                 accepted: false,
                 price: 0,
                 reason: symbol_short!("quorum"),
                 used,
                 spread_bps: 0,
-            });
+            };
         }
 
         let sorted = sort_i128(&env, &fresh);
@@ -332,22 +432,22 @@ impl Guard {
         };
 
         if spread_bps > policy.max_divergence_bps {
-            return Ok(Verdict {
+            return Verdict {
                 accepted: false,
                 price: 0,
                 reason: symbol_short!("spread"),
                 used,
                 spread_bps,
-            });
+            };
         }
 
-        Ok(Verdict {
+        Verdict {
             accepted: true,
             price: median,
             reason: symbol_short!("ok"),
             used,
             spread_bps,
-        })
+        }
     }
 
     fn refuse(env: &Env, incumbent: &Policy, offered: i128) {
@@ -361,6 +461,22 @@ impl Guard {
             (symbol_short!("refused"), incumbent.version),
             (incumbent.net_per_1k, offered),
         );
+    }
+}
+
+/// Bring a feed's own precision to NORM_DECIMALS. Off-chain this is done in
+/// the collector; `read` has to do it here, because it is holding the feed's
+/// raw answer. Returns None rather than guessing if the scaling overflows.
+fn normalise(price: i128, decimals: u32) -> Option<i128> {
+    if decimals == NORM_DECIMALS {
+        return Some(price);
+    }
+    if decimals < NORM_DECIMALS {
+        let factor = 10i128.checked_pow(NORM_DECIMALS - decimals)?;
+        price.checked_mul(factor)
+    } else {
+        let factor = 10i128.checked_pow(decimals - NORM_DECIMALS)?;
+        Some(price / factor)
     }
 }
 

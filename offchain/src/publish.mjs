@@ -91,11 +91,19 @@ const incumbentNet = Number(cur.value.net_per_1k);
 // what will happen instead of leaving it to the submission to find out.
 const needed = incumbentNet + Number(marginFor(incumbentNet));
 console.log(`\nincumbent v${cur.value.version} scores ${incumbentNet}; the margin rule needs ${needed}.`);
+const sameAsLive = feeds.every((f, i) => learned.policy.rules[i].max_age === Number(cur.value.rules[i].max_age))
+  && learned.policy.max_divergence_bps === Number(cur.value.max_divergence_bps)
+  && learned.policy.min_quorum === Number(cur.value.min_quorum);
 console.log(candNet >= needed
   ? `  ${candNet} >= ${needed}: the contract should promote this.`
   : `  ${candNet} < ${needed}: the contract WILL REFUSE this, and the incumbent stays.\n` +
-    '  That is not a bug in the candidate. The incumbent\'s score is self-reported\n' +
-    '  and was produced by an earlier, leaking pipeline; the brake now defends it.');
+    (sameAsLive
+      ? '  The candidate IS the live policy — same rules, same band, same quorum. A\n' +
+        '  policy cannot clear a margin over itself, so a steady state looks like a\n' +
+        '  refusal here. That is the brake working, not a disagreement.'
+      : '  The candidate differs from the live policy but does not beat it by enough.\n' +
+        '  Note the incumbent\'s score is self-reported: the contract is comparing a\n' +
+        '  number it cannot verify against one it cannot verify.'));
 
 const rules = feeds.map((f, i) => ({
   feed: FEEDS[NETWORK].find((x) => x.id === f).contract,
