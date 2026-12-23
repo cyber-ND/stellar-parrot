@@ -65,6 +65,18 @@ export const MIN_REL_MARGIN_BPS = 200n;
 // self-reported score from freezing promotion for ever.
 export const MAX_NET_PER_1K = 1000n;
 
+/**
+ * Mirrors the contract's ScoreOutOfRange check (lib.rs, `init` and `propose`).
+ * This used to be a bare constant with a comment claiming the mirror "follows"
+ * the contract — nothing called it, so the mirror declared the bound and did
+ * not enforce it. An audit raised the constant to 100000 and the entire suite
+ * stayed green.
+ */
+export function scoreInRange(netPer1k) {
+  const n = BigInt(netPer1k);
+  return n >= -MAX_NET_PER_1K && n <= MAX_NET_PER_1K;
+}
+
 export function marginFor(incumbentNet) {
   const n = BigInt(incumbentNet);
   if (n <= 0n) return MIN_ABS_MARGIN;

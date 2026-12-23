@@ -32,9 +32,9 @@ evaluation under both labels. XLM, held out:
 | reference | learned | hand-typed | accept everything | wrong |
 |---|---|---|---|---|
 | self-referential (feeds' own median) | 1000 | 987 | 1000 | **0** |
-| **independent (Coinbase spot)** | **898** | 885 | **898** | **3** |
+| **independent (Coinbase spot)** | **900** | 888 | **900** | **3** |
 
-Three of 617 served prices were materially wrong. The old label scored them
+Three of 632 served prices were materially wrong. The old label scored them
 perfect. Per-quote accuracy against independent spot:
 
 | series | n | median | p90 | p99 | max | >50 bps |
@@ -50,15 +50,15 @@ been reporting from the start.
 
 ### The guard still does not help on real data — and now we know why
 
-Learned 898, accept-everything 898. Identical. The three wrong prices are
+Learned 900, accept-everything 900. Identical. The three wrong prices are
 **common-mode**: both Reflector feeds drift from spot together, never disagree,
 and a cross-feed divergence band is structurally incapable of seeing that. The
 honest conclusion is that this class of guard addresses feed *disagreement*,
 not feed *error*, and on this window the error that actually occurred was the
 kind it cannot catch.
 
-Under the independent label the fault result survives: learned **887**,
-hand-typed 446, accept-everything **455**.
+Under the independent label the fault result survives: learned **856**,
+hand-typed 492, accept-everything **402**.
 
 ### What the old label said
 
@@ -104,14 +104,18 @@ audit found this; I verified it before changing anything. Over 20 fresh seeds:
 |---|---|---|
 | 51–80 bps | **0 / 20** | 0 |
 | 60–100 bps | 1 / 20 | 0 |
+| **81–99 bps** | **2 / 20** | 0 |
 | 100–200 bps | 18 / 20 | +154 |
 | 100–1000 bps | 18 / 20 | +154 |
 | 300–1000 bps | 18 / 20 | +154 |
 
-Below ~100 bps the guard cannot win, and between 81 and 99 bps it actively
-loses — across 20 seeds it trails accept-everything in 6, by up to 49 points,
-because it halts for divergence that was never going to produce a wrong price.
-"Inert" was too kind. The reason it cannot win is
+Every row is `npm run curve`, written to [`docs/curve.json`](../docs/curve.json).
+The 81–99 row used to be quoted here as "trails accept-everything in 6, by up to
+49 points" with **no code behind it anywhere in the repo** — an outside audit
+could not reproduce it and neither could I. It is now part of the sweep, and the
+real figure is that the learner wins **2 of 20** there.
+
+Below ~100 bps the guard cannot win. The reason is
 structural: with two feeds the output is their median, so one feed wrong by *m*
 shifts the result by *m/2*, and a 50 bps tolerance only sees harm at *m* ≥ 100.
 **Taking the median is itself a guard**; the explicit band only adds anything
@@ -119,8 +123,58 @@ past that point. The headline simulated result is therefore conditional on
 believing oracle faults are large. State that belief and the result follows;
 reject it and this project does not help you.
 
-The published seed is not cherry-picked: seed 97 gives +150 against a 20-seed
-median of +271 — a pessimistic draw.
+**The published seed IS a lucky draw, and the sentence that used to sit here
+said the opposite.** It read: *"The published seed is not cherry-picked: seed 97
+gives +150 against a 20-seed median of +271 — a pessimistic draw."* Both figures
+are real values from the distribution, attached to the wrong things, and the
+conclusion is inverted. Run `npm run seeds`
+([`docs/seeds-output.txt`](../docs/seeds-output.txt)):
+
+```
+published (fit 11 / score 97) margin = +421
+20 draws: 0,0,30,60,60,60,91,91,91,147,150,211,241,271,271,331,361,451,511,511
+median = 147 — the published pair ranks 18th of 20
+```
+
+So the headline fault margin is drawn from the top decile, not the middle. The
+honest statement is that the learner beats accept-everything in 18 of 20 fault
+realisations, that the **median** margin is +147, and that the pair this project
+published and deployed is better than 17 of them. Treat +421 as the optimistic
+end of the range and +147 as the expectation.
+
+This claim had no command beside it for four review rounds, in a document whose
+own rule (`AGENTS.md`) is that a claim without a command is not done. It now has
+one.
+
+### The headline gap is one integer, not a fitted policy
+
+`npm run decompose` ([`docs/decompose-output.txt`](../docs/decompose-output.txt))
+takes the learned policy apart on the same faulted ticks:
+
+| policy | net |
+|---|---|
+| learned `[600,480,1860]s div=99 q=1` | **956** |
+| hand-typed as published `300s/100bps/q=2` | 525 |
+| **hand-typed with only `min_quorum` 2→1** | **956** — identical to learned |
+| **no staleness at all** (`max_age=10⁹`), hand-typed 100 bps band, q=1 | **956** — identical to learned |
+| staleness only, no band | 535 — the same as accept-everything |
+
+Read that table before believing anything else in this document. **The entire
+956-vs-525 gap is `min_quorum` going from 2 to 1.** Flip that one integer on the
+hand-typed policy and it ties the learner exactly. The three fitted `max_age`
+values — the thresholds this project exists to fit — contribute **nothing**:
+remove staleness checking altogether and the score is unchanged. And the
+hand-typed 100 bps band performs identically to the learned 99 bps.
+
+RESULTS has long said of USDC that "the hand-typed figure is a strawman and
+should be read as one… nobody would deploy that." The same is true of the XLM
+hand-typed baseline, and that was never said here. It is a quorum-2 policy on an
+asset with two feeds, so it halts whenever either is stale. The honest headline
+is that **the guard's value on this data is the quorum and the existence of a
+band — not the fitted values of anything.**
+
+Found by an outside adversarial audit, not by me, after this table had been
+presented as evidence that fitting thresholds works.
 
 ## Only the quorum is identified
 
@@ -132,16 +186,24 @@ identically, so the data does not choose between them:
 | redstone `max_age` | 600 s | 5 tie: 60, 300, 600, 900, 3600 |
 | reflector-cex `max_age` | 480 s | 8 tie: 240 … 3600 |
 | reflector-dex `max_age` | 1860 s | 16 tie |
-| divergence band | 99 bps | **no upper edge** — a dense scan finds 2,962 consecutive bands (39…3000+) scoring identically, and 10⁹ ties too |
+| divergence band | 99 bps | **no upper edge** — the plateau starts at 39 and has no top: scanning to 3000 found 2,962 contiguous ties, scanning to 4000 found 3,962, and 10⁹ ties too. The count is the scan's ceiling, not the plateau's. |
 | **min_quorum** | **1** | **uniquely best** |
 
 An earlier version of this document reported `divergence = 100 bps` as a
-learned result. It was not learned. Coordinate ascent from the hand-typed seed
-accepts strict improvements only, so a parameter the objective cannot
-distinguish keeps its initialisation — and 100 bps *was* the hand-typed
-initialisation, published as derived on the same page that criticised
-hand-typed constants. Bands of 50, 100 and 200 score identically: 955 net, 14
-halts, 0 wrong, all three.
+learned result. It was not learned, and the explanation given here for why was
+also wrong. It said ascent "accepts strict improvements only, so a parameter the
+objective cannot distinguish keeps its initialisation". It does not: the
+acceptance test is `topNet >= bestNet`, ties included, so an undistinguished
+parameter moves to the **median of the tied set** rather than staying put. The
+condition that was supposed to make it strict was dead code — it called a
+property `apply()` never returns, so it evaluated true unconditionally. Four
+review rounds passed before anyone read it. There is now a test that pins tie
+acceptance and a mutant that fails if it changes.
+
+The figures quoted here were stale too. On the current pipeline, bands of 50,
+66, 99, 100 and 200 all score **956 net, 14 halts, 0 wrong** — the old text said
+955 and said band 50 did *not* tie. Verify with `npm run decompose` and the
+report's own identifiability block.
 
 Ties resolve to the **median of the tied set**. Be clear about what that means:
 the tied set is the plateau's intersection with a 12-point candidate grid, so it
@@ -187,7 +249,7 @@ counts is learned against accept-everything, and the learner loses.
    quotes XLM/USDC, medianed without conversion. USDC/USD sat ~6 bps off par
    here, so the divergence is partly a persistent offset, not symmetric noise.
 4. **Ticks are oversampled 5×.** 60 s ticks over 300 s publication: ~259
-   independent observations per asset per half, not 632.
+   independent observations per asset in total — about 129 per half, not 632.
 5. **Prequential promotions use in-sample scores.** `fit()` returns the best of
    ~60 candidates scored on the window it was fitted to; the margin is the only
    defence against that selection optimism. The *scores* are out-of-sample; the
@@ -239,7 +301,7 @@ That refusal was verified against a deliberately reversed deployment.
 - `npm run feeds` — re-reads every mainnet feed's own `decimals`, `resolution`
   and `base` and **exits non-zero** on a mismatch. It used to print ✗ and
   exit 0.
-- `cargo test` — 24 tests. Mutation testing found 10 of 20 contract mutations
+- `cargo test` — 28 tests. Mutation testing found 10 of 20 contract mutations
   surviving the original 17, including deleting `require_auth` from `propose`;
   the new tests cover authorization, both boundary comparisons, and the margin
   rate across the range `net_per_1k` can actually reach.

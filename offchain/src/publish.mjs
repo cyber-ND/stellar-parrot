@@ -23,7 +23,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { makeServer, simulate, FEEDS } from './feeds.mjs';
 import { loadRows, buildPanel, defaultSource } from './dataset.mjs';
-import { buildReference, scorePolicy, handTyped } from './score.mjs';
+import { buildReference, scorePolicy, handTyped, heldOutSplit } from './score.mjs';
 import { injectFaults } from './faults.mjs';
 import { evaluate } from './policy.mjs';
 import { fit } from './learn.mjs';
@@ -68,8 +68,8 @@ console.log('order check: PASS — rule i means the same feed on both sides\n');
 
 // --- fit on the data for exactly these feeds --------------------------------
 const refAt = buildReference(keep, ASSET);
-const half = Math.floor(panel.length / 2);
-const first = panel.slice(0, half - 30), second = panel.slice(half + 30);
+// the pipeline's own split, so leakage.mjs proves THIS, not a copy of it
+const { first, second } = heldOutSplit(panel);
 const fF = injectFaults(first, feeds, { seed: 11 }).panel;
 const sF = injectFaults(second, feeds, { seed: 97 }).panel;
 

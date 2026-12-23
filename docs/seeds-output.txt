@@ -1,0 +1,4 @@
+published seed (fit 11 / score 97) margin = 421
+20 seeds sorted: 0,0,30,60,60,60,91,91,91,147,150,211,241,271,271,331,361,451,511,511
+median = 147
+published ranks 18 of 20  -> OPTIMISTIC draw

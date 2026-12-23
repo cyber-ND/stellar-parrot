@@ -111,7 +111,7 @@
 
   <blockquote>
     <strong>And the guard still does not help on real data</strong> — learned
-    <span class="mono">898</span>, accept-everything <span class="mono" id="realAccept">898</span>.
+    <span class="mono">900</span>, accept-everything <span class="mono" id="realAccept">900</span>.
     Those three errors are <em>common-mode</em>: both Reflector feeds drift from
     spot together, so they never disagree, and a cross-feed divergence band is
     blind to common-mode error <strong>by construction</strong>. Every figure where
@@ -235,7 +235,13 @@ el('sens').innerHTML += d.sensitivity.map((s) => {
 el('ident').innerHTML += Object.entries(d.identified).map(([k, v]) =>
   `<tr><td>${k}</td><td class="num">${v.picked}</td>` +
   (v.flat
-    ? `<td class="num warn">${v.tied.length} tie — NOT IDENTIFIED</td>`
+    // curve.json carries `unbounded`; this page used to ignore it and print
+    // "9 tie" — the very figure the docs say understated the plateau by two
+    // orders of magnitude. The tied list is the plateau's intersection with a
+    // small grid, never the plateau.
+    ? (v.unbounded
+        ? `<td class="num warn">NO UPPER EDGE — every value above ${v.gridMax} tested scores the same</td>`
+        : `<td class="num warn">${v.tied.length} grid values tie — NOT IDENTIFIED</td>`)
     : `<td class="num good">uniquely best</td>`) + '</tr>').join('');
 
 /* ---------- chart ---------- */

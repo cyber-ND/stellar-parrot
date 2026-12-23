@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { loadRows, buildPanel, usableAssets, defaultSource } from './dataset.mjs';
-import { buildReference, scorePolicy, acceptEverything, handTyped, DEFAULTS , heldOutSplit } from './score.mjs';
+import { buildReference, scorePolicy, acceptEverything, handTyped, DEFAULTS , heldOutSplit , prequentialHistory } from './score.mjs';
 import { injectFaults } from './faults.mjs';
 import { evaluate, marginFor } from './policy.mjs';
 import { fit } from './learn.mjs';
@@ -133,7 +133,7 @@ for (const { asset } of assets) {
 
     // Only the past, minus an embargo: the newest ticks have labels that reach
     // forward into the chunk we are about to score.
-    const history = faulted.slice(0, Math.max(1, start - Math.ceil(DEFAULTS.windowSec / 60)));
+    const history = prequentialHistory(faulted, start);
     const cand = fit(history, feeds, refAt);
     refits++;
     // Use the contract's own rule, imported — not a second copy of it. The

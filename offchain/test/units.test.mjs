@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluate, marginFor, median } from '../src/policy.mjs';
+import { evaluate, marginFor, median, scoreInRange } from '../src/policy.mjs';
 import { errBps, scorePolicy, handTyped, acceptEverything } from '../src/score.mjs';
 import { isSelfQuote, coverage, isCovered, buildPanel } from '../src/dataset.mjs';
 import { injectFaults, rng } from '../src/faults.mjs';
@@ -149,4 +149,12 @@ test('an episode that touches an absent feed is not counted', () => {
     const { episodes } = injectFaults(panel, ['ghost'], { seed: 3, kinds: [kind] });
     assert.equal(episodes.length, 0, `${kind}: nothing was injected, so nothing may be reported`);
   }
+});
+
+test('the JS mirror enforces the score bound, it does not merely declare it', () => {
+  assert.equal(scoreInRange(1000), true);
+  assert.equal(scoreInRange(1001), false);
+  assert.equal(scoreInRange(-1000), true);
+  assert.equal(scoreInRange(-1001), false);
+  assert.equal(scoreInRange(2n ** 100n), false, 'the i128::MAX freeze must not pass the mirror either');
 });

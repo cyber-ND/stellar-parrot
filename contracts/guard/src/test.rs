@@ -426,3 +426,62 @@ fn init_requires_the_admin_to_sign() {
     // auths NOT mocked
     assert!(client.try_init(&admin, &seed).is_err());
 }
+
+// --- fourth audit. Fifty mutations to lib.rs; eight survived all 25 tests.
+// These three cover the survivors with real consequences.
+
+#[test]
+fn a_quorum_larger_than_the_rule_set_must_not_be_installable() {
+    // The twin of the quorum-zero DoS, and it had no test at all. Quorum 3 over
+    // 2 rules can never be met, so `evaluate` refuses for ever: the same
+    // permanent brick, arriving through the opposite end of the check. The
+    // code defended it; nothing proved the defence was there.
+    let env = Env::default();
+    let id = env.register(Guard, ());
+    let client = GuardClient::new(&env, &id);
+    let admin = Address::generate(&env);
+
+    let mut rules: Vec<FeedRule> = Vec::new(&env);
+    rules.push_back(FeedRule { feed: Address::generate(&env), max_age: 600, decimals: 14 });
+    rules.push_back(FeedRule { feed: Address::generate(&env), max_age: 600, decimals: 14 });
+    let seed = Policy {
+        version: 0, rules, max_divergence_bps: 100, min_quorum: 3, published_at: 0,
+        evidence: BytesN::from_array(&env, &[0u8; 32]), net_per_1k: 100,
+    };
+    env.mock_all_auths();
+    assert_eq!(client.try_init(&admin, &seed), Err(Ok(GuardError::BadQuorum)));
+}
+
+#[test]
+fn a_quorum_larger_than_the_rule_set_cannot_arrive_by_promotion_either() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, _) = setup(&env, 100, 2, 100);
+    let mut bad = client.current();
+    bad.min_quorum = bad.rules.len() + 1;
+    bad.net_per_1k = 900;
+    assert_eq!(client.try_propose(&bad), Err(Ok(GuardError::BadQuorum)));
+    assert_eq!(client.current().version, 1, "the incumbent must be untouched");
+}
+
+#[test]
+fn the_promotion_boundary_is_exact_at_needed_not_merely_above_the_incumbent() {
+    // `margin_for` turns an incumbent of 100 into a requirement of 105.
+    // A candidate at exactly 105 must promote; 104 must not. The old suite
+    // only tested equal-to-INCUMBENT, so `< needed` could become `<= needed`
+    // and nothing noticed — while the off-chain mirror uses `>= needed`.
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, _) = setup(&env, 100, 2, 100);
+    assert_eq!(client.margin_for(&100), 5);
+
+    let mut just_under = client.current();
+    just_under.net_per_1k = 104;
+    assert_eq!(client.propose(&just_under).promoted, false, "104 is below the 105 needed");
+    assert_eq!(client.current().version, 1);
+
+    let mut exactly = client.current();
+    exactly.net_per_1k = 105;
+    assert_eq!(client.propose(&exactly).promoted, true, "105 meets the margin exactly");
+    assert_eq!(client.current().version, 2);
+}

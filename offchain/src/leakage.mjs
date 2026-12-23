@@ -16,7 +16,7 @@
  *     regardless of the reference it was supposedly corrupting.
  */
 import { loadRows, buildPanel, defaultSource } from './dataset.mjs';
-import { buildReference, scorePolicy, heldOutSplit, handTyped, DEFAULTS } from './score.mjs';
+import { buildReference, scorePolicy, heldOutSplit, prequentialHistory, handTyped, DEFAULTS } from './score.mjs';
 import { evaluate } from './policy.mjs';
 
 const ASSET = 'XLM';
@@ -128,6 +128,36 @@ const afterC = sampleTicks.map((r) => corruptible(r.bucket));
 const caught3 = JSON.stringify(beforeC, bi) !== JSON.stringify(afterC, bi);
 report(caught3, 'the same check CATCHES a reference that scoring can move',
   caught3 ? `check is live (drifted ${drift})` : 'CHECK IS DECORATION');
+
+// ---------------------------------------------------------------- check 4
+// The prequential refit is a SECOND split, and it used to be outside this
+// proof entirely. It had a real one-sided embargo: 15 ticks against a centred
+// +/-900s window that needs 30, so every refit learned from labels reaching
+// 840s into the chunk it was about to score. Checked here from now on.
+console.log('\ncheck 4 — every prequential refit is separated from the chunk it scores');
+
+function prequentialSeparated(historyFn) {
+  const worst = [];
+  for (let start = 300; start + 120 <= panel.length; start += 120) {
+    const history = historyFn(panel, start);
+    if (!history.length) continue;
+    const fitReach = history[history.length - 1].bucket + DEFAULTS.windowSec;
+    const scoreReach = panel[start].bucket - DEFAULTS.windowSec;
+    worst.push(fitReach - scoreReach);
+  }
+  const over = Math.max(...worst);
+  return { ok: over <= 0, over, refits: worst.length };
+}
+
+const pq = prequentialSeparated(prequentialHistory);
+report(pq.ok, `the pipeline's own prequential history separates at all ${pq.refits} refits`,
+  pq.ok ? `worst overlap ${pq.over}s (<= 0)` : `OVERLAP ${pq.over}s`);
+
+// cheater: the one-sided embargo this file could not see before
+const oneSided = (p, start) => p.slice(0, Math.max(1, start - Math.ceil(DEFAULTS.windowSec / 60)));
+const bad = prequentialSeparated(oneSided);
+report(!bad.ok, 'the same check CATCHES the one-sided embargo it used to miss',
+  !bad.ok ? `check is live (would overlap ${bad.over}s)` : 'CHECK IS DECORATION');
 
 console.log(`\n${failures ? failures + ' CHECK(S) FAILED' : 'all checks passed, and each one caught its cheater'}`);
 process.exit(failures ? 1 : 0);

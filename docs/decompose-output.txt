@@ -1,0 +1,8 @@
+learned                                        net=  956 usable=618 wrong=0 halt=14
+hand-typed as published (300s/100bps/q=2)      net=  525 usable=482 wrong=0 halt=150
+hand-typed but quorum=1                        net=  956 usable=618 wrong=0 halt=14
+band only (no staleness, 100bps, q=1)          net=  956 usable=618 wrong=0 halt=14
+staleness only (300s, no band, q=1)            net=  535 usable=618 wrong=14 halt=0
+accept everything                              net=  535 usable=618 wrong=14 halt=0
+
+learned policy: [600,480,1860] div=99 q=1

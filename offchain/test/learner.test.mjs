@@ -6,9 +6,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fit, quantile, measure } from '../src/learn.mjs';
+import { fit, quantile, measure, seedPolicy } from '../src/learn.mjs';
 import { buildReference, scorePolicy, DEFAULTS, heldOutSplit } from '../src/score.mjs';
-import { buildPanel } from '../src/dataset.mjs';
+import { buildPanel, loadRows, defaultSource } from '../src/dataset.mjs';
 import { evaluate } from '../src/policy.mjs';
 import { injectFaults } from '../src/faults.mjs';
 
@@ -155,4 +155,61 @@ test('faults move prices in both directions and freezing really ages a quote', (
   const { panel: frozen } = injectFaults(panel, ['a'], { seed: 4, kinds: ['freeze'] });
   assert.ok(frozen.flatMap((r) => r.quotes).some((q) => q.age > 0),
     'a frozen feed must look old, or staleness rules have nothing to detect');
+});
+
+// --- fourth audit: constants that decided every published number and had no
+// test. tolBps at 500 erased the headline while mutants.mjs printed 21/21.
+
+test('the tolerance that defines "wrong" is 50 bps, and it bites at 50', () => {
+  const REF = 10_000_000_000_000n;                     // 1.0 at 13 dp
+  const bps = (n) => REF + (REF * BigInt(n)) / 10_000n;
+  const panel = [
+    { bucket: 1000, quotes: [{ feed_index: 0, price: bps(10), timestamp: 1000 },
+                             { feed_index: 1, price: bps(10), timestamp: 1000 }] },
+    { bucket: 2000, quotes: [{ feed_index: 0, price: bps(60), timestamp: 2000 },
+                             { feed_index: 1, price: bps(60), timestamp: 2000 }] },
+  ];
+  const policy = { rules: [{ max_age: 1e9 }, { max_age: 1e9 }], max_divergence_bps: 1e9, min_quorum: 1 };
+  const r = scorePolicy(policy, panel, () => REF, evaluate);
+  assert.equal(r.usable, 1, '10 bps off must be usable at a 50 bps tolerance');
+  assert.equal(r.wrong, 1, '60 bps off must be wrong at a 50 bps tolerance');
+  assert.equal(DEFAULTS.tolBps, 50);
+});
+
+test('the fault rate is the documented one, not whatever the panel tolerates', () => {
+  const { rows } = loadRows(defaultSource());
+  const { panel, feeds } = buildPanel(rows, 'XLM');
+  const a = injectFaults(panel, feeds, { seed: 4242 });
+  const b = injectFaults(panel, feeds, { seed: 4242, rate: 0.3 });
+  assert.ok(b.episodes.length > a.episodes.length * 1.5,
+    `rate must drive episode count: got ${a.episodes.length} at default vs ${b.episodes.length} at 0.3`);
+  assert.ok(a.episodes.length > 0 && a.episodes.length <= 25,
+    `the default rate should give a handful of episodes, got ${a.episodes.length}`);
+});
+
+test('the fitter starts from the hand-typed guess, not from its own answer', () => {
+  // With an unscorable reference every candidate ties, so coordinate ascent
+  // can never take a strict improvement and must return its initialisation
+  // untouched. That pins the start point. If it is ever seeded with the
+  // published answer, the narrative that the band "was never learned"
+  // collapses — and nothing else in the suite would notice.
+  const seed = seedPolicy(['a', 'b', 'c']);
+  assert.equal(seed.max_divergence_bps, 100, 'the fitter must start at the hand-typed 100 bps');
+  assert.equal(seed.min_quorum, 2, 'and at the hand-typed quorum of 2');
+  for (const r of seed.rules) assert.equal(r.max_age, 300, 'and at the hand-typed 300s');
+});
+
+test('ties are accepted and resolve to the tied median — not left at the seed', () => {
+  // An unscorable reference makes every candidate score 0, so everything ties.
+  // The fitter accepts ties, so it must MOVE to the median of the tied grid
+  // (50 bps), not sit at its 100 bps seed. RESULTS.md used to explain the
+  // published band by saying ascent was strict-improvement-only; it is not,
+  // and nothing tested the difference.
+  const { rows } = loadRows(defaultSource());
+  const { panel, feeds } = buildPanel(rows, 'XLM');
+  const out = fit(panel, feeds, () => null);
+  assert.equal(out.policy.max_divergence_bps, 50,
+    'with everything tied the band must land on the tied median, proving ties are taken');
+  assert.notEqual(out.policy.max_divergence_bps, seedPolicy(feeds).max_divergence_bps,
+    'and must therefore differ from the seed');
 });

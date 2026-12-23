@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-22T07:24:19.189Z",
+  "generated": "2026-12-23T08:53:10.242Z",
   "asset": "XLM",
   "feeds": [
     "redstone",
@@ -188,9 +188,9 @@
   "promotions": [
     {
       "tick": 300,
-      "from": 622,
-      "to": 957,
-      "needed": 634
+      "from": 588,
+      "to": 953,
+      "needed": 599
     }
   ],
   "sensitivity": [
@@ -209,25 +209,32 @@
       "medianDiff": 0
     },
     {
+      "lo": 81,
+      "hi": 99,
+      "wins": 2,
+      "of": 20,
+      "medianDiff": 0
+    },
+    {
       "lo": 100,
       "hi": 200,
       "wins": 18,
       "of": 20,
-      "medianDiff": 154
+      "medianDiff": 150
     },
     {
       "lo": 100,
       "hi": 1000,
       "wins": 18,
       "of": 20,
-      "medianDiff": 154
+      "medianDiff": 150
     },
     {
       "lo": 300,
       "hi": 1000,
       "wins": 18,
       "of": 20,
-      "medianDiff": 154
+      "medianDiff": 150
     }
   ],
   "identified": {

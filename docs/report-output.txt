@@ -39,7 +39,7 @@ PREQUENTIAL (what it would have done, faults on, simulated)
   learned, prequential       net=   980  usable=  984 wrong=   0 halt=   10
   hand-typed, same ticks     net=   511  usable=  751 wrong=   0 halt=  243  unscorable=0
   accept everything, same    net=   789  usable=  984 wrong=  10 halt=    0  unscorable=0
-  final live policy: ages=[600,3240,480]s div=100bps quorum=1
+  final live policy: ages=[600,3480,480]s div=100bps quorum=1
 
 ==============================================================================
 USDC — 1289 ticks, feeds: redstone, reflector-cex

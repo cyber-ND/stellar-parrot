@@ -75,8 +75,14 @@ oracle here (`npm run accuracy`):
 
 So oracle error runs about **3.5× the spread between two real exchanges**
 (9.8 ÷ 2.8, median against median — at p99 the ratio is 2.4×), and
-on the held-out half **3 of 617 served prices were materially wrong** — where
+on the held-out half **3 of 632 served prices were materially wrong** — where
 the self-referential label scored a flawless zero.
+
+**The headline gap is one integer.** `npm run decompose` takes the learned
+policy apart: hand-typed with only `min_quorum` flipped 2→1 scores **956, the
+same as learned**, and deleting staleness entirely also scores 956. The three
+fitted `max_age` values contribute nothing on this data; the quorum and the
+existence of a band do all the work. The fitted *values* are not what wins.
 
 **The guard still does not help on real data**, and now for a sharper reason.
 Those three errors are *common-mode*: both Reflector feeds drift from spot
@@ -86,7 +92,7 @@ which is the thing an oracle exists to avoid needing.
 
 Every figure in which the guard earns its keep comes from **injected faults**,
 labelled simulated wherever it appears. Against the independent reference the
-fault result survives — learned 887, accept-everything 455 — but it turns on an
+fault result survives — learned 856, accept-everything 402 — but it turns on an
 assumption that deserves its own section:
 
 ### The guard's value depends on how big you think a bad quote is
@@ -123,7 +129,7 @@ project does not help them. That conclusion is supported by its own data.
 
 Two halves.
 
-**On chain** (`contracts/guard`, Rust, 25 tests) holds the live policy: a
+**On chain** (`contracts/guard`, Rust, 28 tests) holds the live policy: a
 per-feed staleness tolerance, a cross-feed divergence band, and a quorum. Given
 quotes it drops the stale, the non-positive and the future-dated, checks quorum,
 takes the median, and refuses if the survivors disagree by more than the band.
@@ -214,7 +220,7 @@ npm run site          # http://localhost:8411   (PORT=8477 npm run site to move 
 The contract tests (from the repo root, not `offchain/`):
 
 ```bash
-cargo test -p stellar-parrot-guard     # 25 tests
+cargo test -p stellar-parrot-guard     # 28 tests
 ```
 
 Everything else:
@@ -224,8 +230,8 @@ npm run feeds        # re-read every mainnet feed's own decimals/resolution/base
 npm run divergence   # the table above, from the committed snapshot
 npm run leakage      # proves train/test separation, and catches its own cheaters
 npm run parity       # 16 vectors through the LIVE contract and the JS mirror
-npm run test         # 29 unit tests over the code that produces the numbers
-npm run mutants      # breaks the pipeline 21 ways, demands the tests notice
+npm run test         # 34 unit tests over the code that produces the numbers
+npm run mutants      # breaks the pipeline 27 ways, demands the tests notice
 npm run accuracy     # grade the feeds against exchange spot they do not produce
 npm run honest       # the whole evaluation under both reference labels at once
 npm run publish      # dry run: what would be proposed, and the order check
@@ -321,11 +327,39 @@ SDK to make the warning go away.
 
 ## Mistakes left on the record
 
+From the fourth review round, which was the worst:
+
+- **The leakage proof covered one of four pipelines.** It read `heldOutSplit`
+  only, while `honest.mjs`, `curve.mjs` and `publish.mjs` each hand-rolled their
+  own split — the three scripts that produce the RESULTS headline, the front
+  page, and the policy actually proposed on chain. An auditor planted real
+  train/test leakage in two of them and every checker stayed green.
+- **And a real leak was shipping.** The prequential refit used a one-sided
+  embargo — 15 ticks against a centred ±900 s window that needs 30 — so every
+  refit learned from labels reaching 840 s into the chunk it was about to score.
+  In the path this document calls "the honest simulation of deployment". Fixed;
+  the proof now checks all four and fails on the old code.
+- **The anti-cherry-picking claim was backwards.** It said the published seed
+  was "a pessimistic draw". It ranks **18th of 20** — margin +421 against a
+  median of +147. The two numbers quoted were real values from the distribution
+  attached to the wrong things. It had no command beside it for four rounds.
+- **The headline gap is one integer.** Hand-typed with only `min_quorum` flipped
+  2→1 ties the learned policy exactly, and deleting staleness entirely changes
+  nothing. The fitted thresholds — the point of the project — contribute zero.
+- **`tolBps` had no mutation coverage.** Setting the constant that defines
+  "wrong" to 500 erased the project's result while the suite still printed
+  "21/21 mutants caught".
+- **"Accepts strict improvements only" was dead code.** The guard called a
+  property the function never returns, so it was always true and ties were
+  always taken. That sentence was the published explanation for why the 100 bps
+  band appeared learned when it was not.
+
+
 - The fault floor equalling the detection threshold — the whole simulated
   result rested on it. Found by an outside audit, not by me.
 - The learned band that was never learned, published as a derived result.
 - Ten of twenty mutations to the contract once left all 17 tests green,
-  including deleting `require_auth`. There are 25 tests now and that set is
+  including deleting `require_auth`. There are 28 tests now and that set is
   covered.
 - `feeds.mjs` printed ✗ on a mismatch and exited 0. `parity.mjs` never produced
   a spread exactly equal to the band, so a mirror broken at that boundary

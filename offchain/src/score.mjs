@@ -86,6 +86,23 @@ export function heldOutSplit(panel, opts = {}) {
   };
 }
 
+/**
+ * The history a prequential refit may learn from, given the chunk starting at
+ * `start`. The reference is a CENTRED window, so it reaches both forward and
+ * back: separating two adjacent spans costs TWO embargoes, not one.
+ *
+ * The committed code used one. At every refit the fit window's labels reached
+ * 840 s into the chunk being scored — 14 ticks of shared evidence — in the
+ * path RESULTS.md calls "the honest simulation of deployment". leakage.mjs
+ * could not see it because it only ever read heldOutSplit.
+ */
+export function prequentialHistory(panel, start, opts = {}) {
+  const { windowSec } = { ...DEFAULTS, ...opts };
+  const tickSec = panel.length > 1 ? panel[1].bucket - panel[0].bucket : 60;
+  const embargo = 2 * Math.ceil(windowSec / tickSec);
+  return panel.slice(0, Math.max(1, start - embargo));
+}
+
 export function buildReference(rows, asset, opts = {}) {
   const { windowSec, minRefObs } = { ...DEFAULTS, ...opts };
   const pubs = rows

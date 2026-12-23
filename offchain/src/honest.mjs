@@ -7,7 +7,7 @@
  * not have been reported as accuracy.
  */
 import { loadRows, buildPanel, defaultSource } from './dataset.mjs';
-import { buildReference, buildIndependentReference, scorePolicy, handTyped, acceptEverything, DEFAULTS } from './score.mjs';
+import { buildReference, buildIndependentReference, scorePolicy, handTyped, acceptEverything, DEFAULTS, heldOutSplit } from './score.mjs';
 import { injectFaults } from './faults.mjs';
 import { evaluate } from './policy.mjs';
 import { fit } from './learn.mjs';
@@ -24,8 +24,8 @@ if (!refs['independent (Coinbase XLM-USD spot)']) {
   console.error('run `node src/independent.mjs XLM` first'); process.exit(1);
 }
 
-const half = Math.floor(panel.length / 2);
-const first = panel.slice(0, half - 30), second = panel.slice(half + 30);
+// the pipeline's own split, so leakage.mjs proves THIS, not a copy of it
+const { first, second } = heldOutSplit(panel);
 
 for (const [label, refAt] of Object.entries(refs)) {
   console.log(`\n${'='.repeat(74)}\n${ASSET} — reference: ${label}`);

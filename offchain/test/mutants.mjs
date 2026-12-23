@@ -21,6 +21,18 @@ const MUTANTS = [
   ['src/faults.mjs',  'if (touched) episodes.push({ kind, feed, from: out[i].bucket, ticks, mag, touched });',
                       'episodes.push({ kind, feed, from: out[i].bucket, ticks, mag, touched });', 'no-op episodes counted again'],
 
+  // --- found surviving by the FOURTH audit. tolBps is the constant that
+  // defines "wrong"; setting it to 500 erased the project's headline while
+  // this file still printed 21/21. The fitter's start point is the whole
+  // "coordinate ascent kept its hand-typed initialisation" narrative.
+  ['src/score.mjs',   'tolBps: 50,',                          'tolBps: 500,',                 'tolerance widened until nothing is wrong'],
+  ['src/score.mjs',   'tolBps: 50,',                          'tolBps: 5,',                   'tolerance narrowed until everything is'],
+  ['src/faults.mjs',  'rate = 0.03,',                         'rate = 0.3,',                  'fault rate changed tenfold'],
+  ['src/learn.mjs',   'max_divergence_bps: 100,\n    min_quorum: Math.min(2, feeds.length),',
+                      'max_divergence_bps: 99,\n    min_quorum: 1,',                          'fitter seeded with its own answer'],
+  ['src/learn.mjs',   'if (topNet >= bestNet) {',             'if (topNet > bestNet) {',      'tie acceptance silently changed'],
+  ['src/policy.mjs',  'export const MAX_NET_PER_1K = 1000n;', 'export const MAX_NET_PER_1K = 100000n;', 'mirror score bound loosened'],
+
   // --- found surviving by the third audit: learn.mjs and the scoring
   // --- parameters had no coverage at all, so all of these passed unnoticed
   ['src/learn.mjs',   'const pick = tied[Math.floor((tied.length - 1) / 2)];',

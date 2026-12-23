@@ -1,26 +1,26 @@
 
 ==========================================================================
 XLM — reference: self-referential (feeds' own median)
-  scorable ticks: 617/617
+  scorable ticks: 632/632
   REAL DATA
-    learned, held out          net=  1000  usable= 617  wrong=   0  halt=   0  unscorable=0
-    hand-typed                 net=   987  usable= 613  wrong=   0  halt=   4  unscorable=0
-    accept everything          net=  1000  usable= 617  wrong=   0  halt=   0  unscorable=0
+    learned, held out          net=  1000  usable= 632  wrong=   0  halt=   0  unscorable=0
+    hand-typed                 net=   987  usable= 628  wrong=   0  halt=   4  unscorable=0
+    accept everything          net=  1000  usable= 632  wrong=   0  halt=   0  unscorable=0
   WITH INJECTED FAULTS (simulated)
-    learned, held out          net=   955  usable= 603  wrong=   0  halt=  14  unscorable=0
-    hand-typed                 net=   514  usable= 467  wrong=   0  halt= 150  unscorable=0
-    accept everything          net=   524  usable= 603  wrong=  14  halt=   0  unscorable=0
+    learned, held out          net=   956  usable= 618  wrong=   0  halt=  14  unscorable=0
+    hand-typed                 net=   525  usable= 482  wrong=   0  halt= 150  unscorable=0
+    accept everything          net=   535  usable= 618  wrong=  14  halt=   0  unscorable=0
     learned policy: ages=600,480,1860s div=99bps quorum=1
 
 ==========================================================================
 XLM — reference: independent (Coinbase XLM-USD spot)
-  scorable ticks: 617/617
+  scorable ticks: 632/632
   REAL DATA
-    learned, held out          net=   898  usable= 614  wrong=   3  halt=   0  unscorable=0
-    hand-typed                 net=   885  usable= 610  wrong=   3  halt=   4  unscorable=0
-    accept everything          net=   898  usable= 614  wrong=   3  halt=   0  unscorable=0
+    learned, held out          net=   900  usable= 629  wrong=   3  halt=   0  unscorable=0
+    hand-typed                 net=   888  usable= 625  wrong=   3  halt=   4  unscorable=0
+    accept everything          net=   900  usable= 629  wrong=   3  halt=   0  unscorable=0
   WITH INJECTED FAULTS (simulated)
-    learned, held out          net=   887  usable= 601  wrong=   2  halt=  14  unscorable=0
-    hand-typed                 net=   446  usable= 465  wrong=   2  halt= 150  unscorable=0
-    accept everything          net=   455  usable= 601  wrong=  16  halt=   0  unscorable=0
+    learned, held out          net=   856  usable= 615  wrong=   3  halt=  14  unscorable=0
+    hand-typed                 net=   492  usable= 481  wrong=   1  halt= 150  unscorable=0
+    accept everything          net=   402  usable= 614  wrong=  18  halt=   0  unscorable=0
     learned policy: ages=600,480,1860s div=99bps quorum=1

@@ -23,7 +23,9 @@
     "curve": "node src/curve.mjs",
     "independent": "node src/independent.mjs XLM",
     "accuracy": "node src/accuracy.mjs XLM",
-    "honest": "node src/honest.mjs"
+    "honest": "node src/honest.mjs",
+    "seeds": "node src/seeds.mjs",
+    "decompose": "node src/decompose.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0"

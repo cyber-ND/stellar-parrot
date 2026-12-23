@@ -8,7 +8,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import { loadRows, buildPanel, defaultSource } from './dataset.mjs';
-import { buildReference, scorePolicy, handTyped, acceptEverything, DEFAULTS } from './score.mjs';
+import { buildReference, scorePolicy, handTyped, acceptEverything, DEFAULTS, prequentialHistory, heldOutSplit } from './score.mjs';
 import { injectFaults } from './faults.mjs';
 import { evaluate, marginFor } from './policy.mjs';
 import { fit } from './learn.mjs';
@@ -48,7 +48,7 @@ for (let start = WARM; start < faulted.length; start += CHUNK) {
     policy: { ages: live.rules.map((r) => r.max_age), div: live.max_divergence_bps, quorum: live.min_quorum },
   });
 
-  const history = faulted.slice(0, Math.max(1, start - Math.ceil(DEFAULTS.windowSec / 60)));
+  const history = prequentialHistory(faulted, start);
   const cand = fit(history, feeds, refAt);
   const liveNet = scorePolicy(live, history, refAt, evaluate).net;
   const needed = liveNet + Number(marginFor(liveNet));
@@ -59,10 +59,10 @@ for (let start = WARM; start < faulted.length; start += CHUNK) {
 }
 
 // --- the sensitivity that decides whether the curve means anything ---------
-const half = Math.floor(panel.length / 2);
-const first = panel.slice(0, half - 30), second = panel.slice(half + 30);
+// the pipeline's own split, so leakage.mjs proves THIS, not a copy of it
+const { first, second } = heldOutSplit(panel);
 const sensitivity = [];
-for (const [lo, hi] of [[51, 80], [60, 100], [100, 200], [100, 1000], [300, 1000]]) {
+for (const [lo, hi] of [[51, 80], [60, 100], [81, 99], [100, 200], [100, 1000], [300, 1000]]) {
   let wins = 0; const diffs = [];
   for (let k = 1; k <= 20; k++) {
     const f = injectFaults(first, feeds, { seed: k * 7, magLo: lo, magHi: hi }).panel;

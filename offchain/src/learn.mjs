@@ -13,6 +13,19 @@ import { scorePolicy, DEFAULTS } from './score.mjs';
  * samples, which inflated every published age percentile and the candidate
  * thresholds derived from them.
  */
+/**
+ * Where coordinate ascent starts: the hand-typed guess this project argues
+ * with. Exported so a test can pin it — silently reseeding the fitter with its
+ * own published answer was invisible to the whole suite until the fourth audit.
+ */
+export function seedPolicy(feeds) {
+  return {
+    rules: feeds.map(() => ({ max_age: 300 })),
+    max_divergence_bps: 100,
+    min_quorum: Math.min(2, feeds.length),
+  };
+}
+
 export function quantile(sorted, q) {
   if (!sorted.length) return 0;
   const rank = Math.max(1, Math.ceil(sorted.length * q));
@@ -102,11 +115,7 @@ export function fit(panel, feeds, referenceAt, opts = {}) {
   const cand = candidates(stats);
   const scoreOf = (p) => scorePolicy(p, panel, referenceAt, evaluate, opts).net;
 
-  let best = {
-    rules: feeds.map(() => ({ max_age: 300 })),
-    max_divergence_bps: 100,
-    min_quorum: Math.min(2, feeds.length),
-  };
+  let best = seedPolicy(feeds);
   let bestNet = scoreOf(best);
   const trail = [{ step: 'start (hand-typed)', net: bestNet }];
   const identified = {};
@@ -144,7 +153,13 @@ export function fit(panel, feeds, referenceAt, opts = {}) {
       gridMax: top,
     };
 
-    if (topNet > bestNet || (topNet === bestNet && apply(best, pick).changed !== false)) {
+    // This read as "take a strict improvement, or a tie that changes nothing",
+    // but `apply` never returns `.changed`, so `undefined !== false` was always
+    // true and the condition was simply `topNet >= bestNet`. The fitter DOES
+    // accept ties and move to the tied median. Behaviour kept — it produced
+    // every published number — but the code now says so, and RESULTS.md no
+    // longer claims this is strict-improvement-only ascent.
+    if (topNet >= bestNet) {
       const next = apply(best, pick);
       if (scoreOf(next) >= bestNet) {
         const moved = JSON.stringify(next) !== JSON.stringify(best);

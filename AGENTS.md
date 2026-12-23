@@ -18,14 +18,14 @@ To run it yourself:
 git clone https://github.com/cyber-ND/stellar-parrot && cd stellar-parrot/offchain && npm install && npm run check
 ```
 
-`npm run check` must exit 0. It runs 29 unit tests, 21 mutation tests, the
+`npm run check` must exit 0. It runs 34 unit tests, 27 mutation tests, the
 leakage proof, a live re-read of every mainnet feed's metadata, and 16 parity
 vectors through the deployed contract. It needs network.
 
 ```bash
 cd offchain && npm run --silent report   # reproduces ../docs/report-output.txt byte for byte (--silent: npm's banner breaks cmp)
 cd offchain && npm run site     # the front page at http://localhost:8411
-cargo test -p stellar-parrot-guard   # 25 contract tests, from the repo root
+cargo test -p stellar-parrot-guard   # 28 contract tests, from the repo root
 ```
 
 ## On chain
@@ -62,9 +62,10 @@ The project's own claims, in the order they are most likely to be wrong:
    honest` prints both side by side. The second is the real one.
 3. **The on-chain score is self-reported.** `propose` compares a number the
    submitter supplies. It is bounded and compared, never verified.
-4. **The thresholds are not identified.** 2,962 contiguous divergence bands
-   score identically and the plateau has no upper edge. `npm run report`
-   prints this.
+4. **The thresholds are not identified.** The divergence plateau starts at 39
+   and has no upper edge; a scan to 3000 counts 2,962 contiguous ties and a scan
+   to 4000 counts 3,962, so the count is the scan's ceiling, not the plateau's.
+   `npm run report` prints `NO UPPER EDGE`; it does not print a count.
 
 Every figure in `RESULTS.md` names the command that regenerates it. If a claim
 has no command next to it, treat it as not done.
