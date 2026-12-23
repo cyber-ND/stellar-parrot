@@ -36,6 +36,11 @@ stellar contract invoke --id CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z
 Transaction hashes for init, promotion, refusal and the two rejected proposals
 are in the README's receipt table, each linked to stellar.expert.
 
+That CLI command needs a funded testnet identity of your own. If you would
+rather not make one, `cd offchain && npm run parity` reads the same live state
+with a throwaway keypair and no account, and so does the front page in your
+browser (`npm run site`). Both print the policy you see above.
+
 ## What to be sceptical of
 
 The project's own claims, in the order they are most likely to be wrong:
