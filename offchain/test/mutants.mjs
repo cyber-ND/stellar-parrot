@@ -49,7 +49,7 @@ for (const [file, from, to, label] of MUTANTS) {
     execFileSync('node', ['--test', 'test/'], { stdio: 'pipe' });
     survived = true;                       // suite passed with broken code
   } catch { /* suite failed: the mutant was caught */ }
-  writeFileSync(file, original);
+  finally { writeFileSync(file, original); }  // never leave the tree mutated
   if (survived) missed.push(label); else { caught++; console.log(`  caught: ${label}`); }
 }
 

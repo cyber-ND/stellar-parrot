@@ -27,8 +27,30 @@ rank them. The *transactions* are real; the *numbers inside them* are simulated.
 | a policy with `min_quorum = 0` | `Error(Contract, #5)` — uninstallable |
 | a policy claiming `net_per_1k = i128::MAX` | `Error(Contract, #6)` — scores are bounded |
 
-`stellar contract fetch` the deployed wasm and it is byte-identical to a local
-`stellar contract build`. Every receipt above is a real testnet transaction.
+The first three rows are real testnet transactions, linked above. The last two
+are contract behaviour, not transactions: nothing was submitted, because
+`propose` checks the admin signature before it checks the policy. They are
+provable by read-only simulation and by the contract tests
+(`quorum_zero_must_not_be_installable`, `a_score_above_what_the_scorer_can_produce_is_rejected`).
+
+**The build is reproducible, and that is two commands to check:**
+
+```bash
+stellar contract build
+stellar contract fetch --id CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z3AOSO --network testnet --out-file onchain.wasm
+shasum -a 256 target/wasm32v1-none/release/stellar_parrot_guard.wasm onchain.wasm
+```
+
+Both print `dda81ab9da17971b7a2283addc20eecb582c15eec021061f8e539d449e2c1e30`.
+
+**Where the deployed thresholds came from.** The live policy is
+`reflector-cex 3480s, reflector-dex 1920s, 100 bps, quorum 1`. Those come from
+`npm run publish`, whose output is committed at
+[`docs/publish-output.txt`](docs/publish-output.txt) — run it and you get the
+same numbers. They differ from the `ages=[600,3240,480]s` in
+[`docs/report-output.txt`](docs/report-output.txt) because the report fits
+three *mainnet* feeds while the testnet contract holds rules for the two feeds
+that work on testnet. Same fitter, different rule set.
 
 ---
 
@@ -48,8 +70,11 @@ oracle here (`npm run accuracy`):
 | Coinbase vs Kraken — *the noise floor between two real exchanges* | 682 | 2.8 bps | 17.3 | 21.8 | 0 |
 | reflector-cex | 259 | 7.8 bps | 36.0 | **50.5** | 1 |
 | reflector-dex | 256 | 12.0 bps | 43.6 | 49.8 | 0 |
+| redstone | 3 | 6.7 bps | 11.5 | 11.5 | 0 |
+| **all oracle quotes** | **518** | **9.8 bps** | **41.1** | **50.5** | **1** |
 
-So oracle error runs about **3.5× the spread between two real exchanges**, and
+So oracle error runs about **3.5× the spread between two real exchanges**
+(9.8 ÷ 2.8, median against median — at p99 the ratio is 2.4×), and
 on the held-out half **3 of 617 served prices were materially wrong** — where
 the self-referential label scored a flawless zero.
 
@@ -148,8 +173,11 @@ depends on is just a line going up.
 
 ## How to run it
 
-**What you need.** Node and, for the contract tests, a Rust toolchain. Built
-and checked on Node v26.14.0 / npm 11.21.3 and rustc 1.100.1 — those are the
+**What you need.** Node for everything off chain. For the contract tests, a
+Rust toolchain. For the reproducible-build check above, also the
+[Stellar CLI](https://developers.stellar.org/docs/tools/developer-tools/cli/install-cli)
+and the wasm target (`rustup target add wasm32v1-none`). Built
+and checked on Node v26.14.0 / npm 11.21.3, rustc 1.100.1 and stellar-cli 30.1.0 — those are the
 versions these commands are known to pass on, not a claimed minimum. No API
 keys, no `.env`, no environment variables at all: every chain read is an unauthenticated
 `simulateTransaction` against a public RPC endpoint, which costs nothing and
@@ -169,15 +197,18 @@ those five steps read live contracts. It exits non-zero if any of them fails.
 To see the result the project argues about:
 
 ```bash
-npm run report        # held-out, prequential, every baseline — no network, committed snapshot only
+npm run --silent report    # held-out, prequential, every baseline — no network, committed snapshot only
 ```
 
 It reproduces [`docs/report-output.txt`](docs/report-output.txt) byte for byte.
+**`--silent` matters**: without it npm prepends a four-line banner to stdout and
+`cmp` fails at line 1 on a report that is otherwise identical. `node src/report.mjs`
+works too.
 
 The front page, which reads the live contract from your browser:
 
 ```bash
-npm run site          # http://localhost:8411
+npm run site          # http://localhost:8411   (PORT=8477 npm run site to move it)
 ```
 
 The contract tests (from the repo root, not `offchain/`):
@@ -261,6 +292,23 @@ windows by whoever submitted them. The margin is a brake, not a proof.
 
 **`propose` requires the admin's signature.** This is not an autonomous loop;
 it is a loop with a human holding the pen.
+
+**`evaluate` trusts the caller's clock.** The signature is
+`evaluate(env, quotes, now: u64)` and every freshness check compares against
+that caller-supplied `now`, not `env.ledger().timestamp()`. Staleness tolerance
+is this project's headline feature and a consumer can defeat it entirely by
+passing a flattering clock. The contract is a policy holder meant to be called
+by a consumer that supplies its own observations, so the quotes are already
+trusted input — but the asymmetry is undocumented and it should not be. A
+production version would read the ledger timestamp and reject a `now` far from
+it. Found by an outside review of this repo, not by me.
+
+**Nothing extends a TTL.** `DataKey::Archive(version)` is persistent storage and
+the instance entries holding the admin, the policy and the refusal counter are
+never bumped. `at(version)` is documented as being there so history can be
+replayed; on a long enough timeline that history archives out and the function
+starts failing. Hackathon-normal, but the replay claim is stated without the
+caveat, so here is the caveat.
 
 **`npm install` reports two high-severity advisories.** Both are the same
 transitive `axios` issue inside `@stellar/stellar-sdk`. 17.5.0 is the newest

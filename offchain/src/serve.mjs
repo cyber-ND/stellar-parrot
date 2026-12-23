@@ -21,4 +21,10 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404).end('not found');
   }
+}).on('error', (e) => {
+  if (e.code === 'EADDRINUSE') {
+    console.error(`port ${PORT} is already in use. Pick another:  PORT=8477 npm run site`);
+    process.exit(1);
+  }
+  throw e;
 }).listen(PORT, () => console.log(`docs/ on http://localhost:${PORT}`));

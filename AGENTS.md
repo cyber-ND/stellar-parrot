@@ -23,7 +23,7 @@ leakage proof, a live re-read of every mainnet feed's metadata, and 16 parity
 vectors through the deployed contract. It needs network.
 
 ```bash
-cd offchain && npm run report   # reproduces ../docs/report-output.txt byte for byte, no network
+cd offchain && npm run --silent report   # reproduces ../docs/report-output.txt byte for byte (--silent: npm's banner breaks cmp)
 cd offchain && npm run site     # the front page at http://localhost:8411
 cargo test -p stellar-parrot-guard   # 25 contract tests, from the repo root
 ```
@@ -38,8 +38,11 @@ stellar contract invoke --id CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z
   --network testnet --source-account <yours> -- current
 ```
 
-Transaction hashes for init, promotion, refusal and the two rejected proposals
-are in the README's receipt table, each linked to stellar.expert.
+Transaction hashes for init, the promotion and the refusal are in the README's
+receipt table, each linked to stellar.expert. The two rejected proposals
+(`#5`, `#6`) have no transaction — `propose` checks the admin signature before
+it checks the policy, so nothing was ever submitted. Reproduce them by
+read-only simulation, or by `cargo test`.
 
 That CLI command needs a funded testnet identity of your own. If you would
 rather not make one, `cd offchain && npm run parity` reads the same live state

@@ -1,0 +1,19 @@
+contract CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z3AOSO
+on-chain rule order : reflector-cex, reflector-dex
+off-chain panel order: reflector-cex, reflector-dex
+order check: PASS — rule i means the same feed on both sides
+
+candidate: reflector-cex=3480s reflector-dex=1920s div=100bps quorum=1
+  held-out net_per_1k = 938 (hand-typed on the same ticks: 297)
+  NOTE: this score comes from the fault-injected evaluation. On unfaulted
+  mainnet data every policy ties at 1000, so a real-data score cannot rank them.
+  reflector-cex max_age    3480  NOT IDENTIFIED (15 values tie)
+  reflector-dex max_age    1920  NOT IDENTIFIED (16 values tie)
+  divergence               100  NOT IDENTIFIED (2 values tie)
+  quorum                   1  uniquely best
+
+incumbent v2 scores 938; the contract will decide.
+
+dry run. re-run with --send to submit:
+
+{"version":0,"rules":[{"feed":"CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63","max_age":3480,"decimals":14},{"feed":"CAVLP5DH2GJPZMVO7IJY4CVOD5MWEFTJFVPD2YY2FQXOQHRGHK4D6HLP","max_age":1920,"decimals":14}],"max_divergence_bps":100,"min_quorum":1,"published_at":0,"evidence":"0000000000000000000000000000000000000000000000000000000000000000","net_per_1k":"938"}

@@ -36,7 +36,10 @@ export function evaluate(policy, quotes, now) {
   }
 
   const used = fresh.length;
-  if (used < policy.min_quorum) {
+  // belt and braces, matching lib.rs:311 exactly. `used == 0` is unreachable
+  // on chain because check_quorum bars min_quorum 0 — but this file claims to
+  // mirror the contract, so it mirrors it rather than relying on that.
+  if (used === 0 || used < policy.min_quorum) {
     return { accepted: false, price: 0n, reason: 'quorum', used, spread_bps: 0 };
   }
 
