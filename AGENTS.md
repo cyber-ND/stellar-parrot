@@ -38,8 +38,8 @@ stellar contract invoke --id CC3W6TIJEGJNMDVPAWQHENH27LALVHDWVBX23KBBMMQPCTRKY3Z
   --network testnet --source-account <yours> -- current
 ```
 
-Transaction hashes for init, the promotion and the refusal are in the README's
-receipt table, each linked to stellar.expert. The two rejected proposals
+Transaction hashes for init, the promotion and the two refusals are in the
+README's receipt table, each linked to stellar.expert. The two rejected proposals
 (`#5`, `#6`) have no transaction — `propose` checks the admin signature before
 it checks the policy, so nothing was ever submitted. Reproduce them by
 read-only simulation, or by `cargo test`.
@@ -53,16 +53,27 @@ browser (`npm run site`). Both print the policy you see above.
 
 The project's own claims, in the order they are most likely to be wrong:
 
-1. **The headline fault result is simulated.** Scores of 956 vs 525 come from
-   injected faults whose magnitude (100–1000 bps) sits above the detection
-   threshold. Between 81 and 99 bps the guard *loses* to accept-everything in
-   6 of 20 seeds. `README.md` → "What is still weak".
-2. **Two reference labels disagree.** Against the feeds' own median, nothing is
+1. **The headline fault result is simulated, and most of it is one integer.**
+   Scores of 956 vs 525 come from injected faults whose magnitude (100–1000 bps)
+   sits above the detection threshold; between 81 and 99 bps the learner beats
+   accept-everything in only **2 of 20** seeds. Worse: `npm run decompose` shows
+   the hand-typed policy with `min_quorum` flipped 2→1 also scores **956**. The
+   fitted `max_age` values contribute nothing. `RESULTS.md` → "The headline gap
+   is one integer".
+2. **The published fault seed is a lucky draw.** Margin +421 against a 20-seed
+   median of +147 — 18th of 20. `npm run seeds`. RESULTS said the opposite for
+   four review rounds.
+3. **Two reference labels disagree.** Against the feeds' own median, nothing is
    ever materially wrong. Against Coinbase spot, three ticks are. `npm run
    honest` prints both side by side. The second is the real one.
-3. **The on-chain score is self-reported.** `propose` compares a number the
-   submitter supplies. It is bounded and compared, never verified.
-4. **The thresholds are not identified.** The divergence plateau starts at 39
+4. **The on-chain score is self-reported, and it ratchets.** `propose` compares
+   a number the submitter supplies; it is bounded and compared, never verified.
+   This has already bitten: fixing a train/test leak *lowered* the fitter's
+   score, so the corrected policy (940) can no longer clear the margin set by
+   the incumbent's pre-fix 938 (needs 956). The chain is stuck one bug behind
+   the code, by design, with no override. `RESULTS.md` → "The brake defends the
+   number it was given".
+5. **The thresholds are not identified.** The divergence plateau starts at 39
    and has no upper edge; a scan to 3000 counts 2,962 contiguous ties and a scan
    to 4000 counts 3,962, so the count is the scan's ceiling, not the plateau's.
    `npm run report` prints `NO UPPER EDGE`; it does not print a count.

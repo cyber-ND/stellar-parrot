@@ -105,9 +105,9 @@ audit found this; I verified it before changing anything. Over 20 fresh seeds:
 | 51–80 bps | **0 / 20** | 0 |
 | 60–100 bps | 1 / 20 | 0 |
 | **81–99 bps** | **2 / 20** | 0 |
-| 100–200 bps | 18 / 20 | +154 |
-| 100–1000 bps | 18 / 20 | +154 |
-| 300–1000 bps | 18 / 20 | +154 |
+| 100–200 bps | 18 / 20 | +150 |
+| 100–1000 bps | 18 / 20 | +150 |
+| 300–1000 bps | 18 / 20 | +150 |
 
 Every row is `npm run curve`, written to [`docs/curve.json`](../docs/curve.json).
 The 81–99 row used to be quoted here as "trails accept-everything in 6, by up to
@@ -276,6 +276,7 @@ inside them are simulated, and the contract cannot verify either.
 | `init` v1, hand-typed baseline | `net_per_1k = 297` |
 | `propose` the learned policy | `{"needed":302,"offered":938,"promoted":true}` → **v2** |
 | `propose` a candidate scoring 950 | `refused`, `refusals() = 1`, incumbent still v2 |
+| `propose` the **corrected** policy after the leak fix | `{"needed":956,"offered":940,"promoted":false}` → **refused**, `refusals() = 2` |
 | `propose` with `min_quorum = 0` | `Error(Contract, #5)` |
 | `propose` with `net_per_1k = i128::MAX` | `Error(Contract, #6)` |
 
@@ -283,6 +284,43 @@ That last one was a real defect: `min_quorum = 0` was installable and then
 trapped `evaluate` on an empty vector — a permanent denial of service reachable
 by one bad init or one promoted policy. Found by audit, fixed, and reproduced
 as a test.
+
+### The brake defends the number it was given, even when that number was wrong
+
+The fourth row is the most useful thing on this chain, and it was not planned.
+
+Fixing the one-sided embargo in the prequential refit changed what the fitter
+produces: `npm run publish` now offers `reflector-dex 1860s` where the deployed
+policy holds 1920s, and scores it **940** on the two-feed testnet panel. The
+incumbent on chain is **938** — a number produced by the *leaking* pipeline and
+stored by the contract as self-reported fact. The margin rule asks for
+`938 + 2% = 956`. So the corrected policy is **permanently ineligible**:
+
+```
+{"needed":"956","offered":"940","promoted":false,"reason":"notbetter","version":2}
+```
+
+This is not a bug in the contract; it is the brake doing exactly what it was
+written to do. It is a flaw in the **design**, and I did not see it coming:
+
+> **A promotion rule driven by self-reported scores can only ratchet upward.**
+> Correct a measurement bug in a direction that lowers your score, and the
+> corrected policy can never replace the inflated one. The contract has no
+> concept of "the previous score was measured wrong" — only `propose`, which
+> compares two numbers it cannot verify.
+
+There is no admin override, no rollback, no re-scoring entry point. That was a
+deliberate choice — the whole pitch is that nobody can wave a policy through —
+and the cost of it is visible here: **the only way to install the corrected
+policy is to deploy a fresh contract**, which throws away the version history
+that makes the guard worth anything.
+
+What a real version of this would need is an evidence commitment the chain can
+check — the `evidence` field exists in the `Policy` struct and is currently
+`0`×64, doing nothing — plus a path for the admin to retire a score whose
+evidence no longer verifies. Neither is built. The deployed contract and the
+published pipeline therefore disagree by 60 seconds on one `max_age`, on
+purpose, with the receipt above as the explanation.
 
 `npm run publish` reconciles the off-chain feed order (alphabetical) with the
 on-chain rule order (installation order) and **refuses to publish** if they

@@ -25,7 +25,7 @@ import { makeServer, simulate, FEEDS } from './feeds.mjs';
 import { loadRows, buildPanel, defaultSource } from './dataset.mjs';
 import { buildReference, scorePolicy, handTyped, heldOutSplit } from './score.mjs';
 import { injectFaults } from './faults.mjs';
-import { evaluate } from './policy.mjs';
+import { evaluate, marginFor } from './policy.mjs';
 import { fit } from './learn.mjs';
 
 const NETWORK = 'testnet';
@@ -87,7 +87,15 @@ for (const [k, v] of Object.entries(learned.identified)) {
 }
 
 const incumbentNet = Number(cur.value.net_per_1k);
-console.log(`\nincumbent v${cur.value.version} scores ${incumbentNet}; the contract will decide.`);
+// The contract's own rule, imported rather than restated, so the dry run says
+// what will happen instead of leaving it to the submission to find out.
+const needed = incumbentNet + Number(marginFor(incumbentNet));
+console.log(`\nincumbent v${cur.value.version} scores ${incumbentNet}; the margin rule needs ${needed}.`);
+console.log(candNet >= needed
+  ? `  ${candNet} >= ${needed}: the contract should promote this.`
+  : `  ${candNet} < ${needed}: the contract WILL REFUSE this, and the incumbent stays.\n` +
+    '  That is not a bug in the candidate. The incumbent\'s score is self-reported\n' +
+    '  and was produced by an earlier, leaking pipeline; the brake now defends it.');
 
 const rules = feeds.map((f, i) => ({
   feed: FEEDS[NETWORK].find((x) => x.id === f).contract,

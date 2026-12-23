@@ -12,7 +12,10 @@ candidate: reflector-cex=3480s reflector-dex=1860s div=100bps quorum=1
   divergence               100  NOT IDENTIFIED (2 values tie)
   quorum                   1  uniquely best
 
-incumbent v2 scores 938; the contract will decide.
+incumbent v2 scores 938; the margin rule needs 956.
+  940 < 956: the contract WILL REFUSE this, and the incumbent stays.
+  That is not a bug in the candidate. The incumbent's score is self-reported
+  and was produced by an earlier, leaking pipeline; the brake now defends it.
 
 dry run. re-run with --send to submit:
 

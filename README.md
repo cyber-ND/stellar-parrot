@@ -24,10 +24,11 @@ rank them. The *transactions* are real; the *numbers inside them* are simulated.
 | seeded with the hand-typed baseline, `net_per_1k = 297` *(simulated)* | [`a0ef5d3e…`](https://stellar.expert/explorer/testnet/tx/a0ef5d3e4f7af384a44f6a991b7308b34f88d0e4eb2cfce0796aeafcbd01ae9a) |
 | learned policy proposed, scored 938 *(simulated)*, **promoted to v2** | [`eed8fcf3…`](https://stellar.expert/explorer/testnet/tx/eed8fcf3b112574de5b83587c3abda741fd2b8f6ffb4ffca5c38d0c3a7712966) — `{"needed":302,"offered":938,"promoted":true}` |
 | a candidate scoring 950 — better, not by enough | [`c1c12fd9…`](https://stellar.expert/explorer/testnet/tx/c1c12fd9ea0324a971cef3fa861020768b9782ce4ef659bf26fa28a1a47c6f55) — `refused`, incumbent untouched |
+| **the corrected policy proposed, scored 940** *(simulated)*, **refused** | [`17eb1bb6…`](https://stellar.expert/explorer/testnet/tx/17eb1bb616a046a4806f3c2c9600d3ff23b4cdd8327d07e8b4152e42262f4cc7) — `{"needed":956,"offered":940,"promoted":false}`, `refusals() = 2` |
 | a policy with `min_quorum = 0` | `Error(Contract, #5)` — uninstallable |
 | a policy claiming `net_per_1k = i128::MAX` | `Error(Contract, #6)` — scores are bounded |
 
-The first three rows are real testnet transactions, linked above. The last two
+The first four rows are real testnet transactions, linked above. The last two
 are contract behaviour, not transactions: nothing was submitted, because
 `propose` checks the admin signature before it checks the policy. They are
 provable by read-only simulation and by the contract tests
@@ -43,14 +44,22 @@ shasum -a 256 target/wasm32v1-none/release/stellar_parrot_guard.wasm onchain.was
 
 Both print `dda81ab9da17971b7a2283addc20eecb582c15eec021061f8e539d449e2c1e30`.
 
-**Where the deployed thresholds came from.** The live policy is
-`reflector-cex 3480s, reflector-dex 1920s, 100 bps, quorum 1`. Those come from
-`npm run publish`, whose output is committed at
-[`docs/publish-output.txt`](docs/publish-output.txt) — run it and you get the
-same numbers. They differ from the `ages=[600,3240,480]s` in
-[`docs/report-output.txt`](docs/report-output.txt) because the report fits
-three *mainnet* feeds while the testnet contract holds rules for the two feeds
-that work on testnet. Same fitter, different rule set.
+**Where the deployed thresholds came from, and why they no longer match.**
+The live policy is `reflector-cex 3480s, reflector-dex 1920s, 100 bps,
+quorum 1`. It came from `npm run publish`. It differs from the
+`ages=[600,3480,480]s` in [`docs/report-output.txt`](docs/report-output.txt)
+because the report fits three *mainnet* feeds while the testnet contract holds
+rules for the two feeds that work on testnet — same fitter, different rule set.
+
+Run `npm run publish` today, though, and the second number is **1860s**, not
+1920s ([`docs/publish-output.txt`](docs/publish-output.txt)). The deployed
+policy is the output of the pipeline *before* the train/test leak in the
+prequential refit was fixed. **The chain carries that bug's footprint, and it
+cannot be corrected in place.** See
+[the ratchet](RESULTS.md#the-brake-defends-the-number-it-was-given-even-when-that-number-was-wrong):
+the corrected policy was proposed, scored 940, and the contract refused it
+because the incumbent's inflated 938 puts the bar at 956. That refusal is the
+fourth receipt above.
 
 ---
 
@@ -106,14 +115,18 @@ properly, across 20 fresh seeds:
 |---|---|
 | 51–80 bps | **0 / 20** |
 | 60–100 bps | 1 / 20 |
+| **81–99 bps** | **2 / 20** |
 | 100–200 bps | 18 / 20 |
 | 100–1000 bps | 18 / 20 |
+| 300–1000 bps | 18 / 20 |
 
 51–80 bps is still two to three times the 25 bps p99 of the pair with real
-coverage. Against faults that size **this guard is worth nothing** — and at
-81–99 bps it is worse than nothing: across 20 seeds it loses to
-accept-everything in 6 of them, by as much as 49 points, halting for faults
-that were never going to hurt. The reason it cannot win is
+coverage. Against faults that size **this guard is worth nothing**, and it is
+barely better at 81–99 bps, where it wins 2 seeds in 20. (An earlier version of
+this paragraph said it *lost* in 6 of 20 "by as much as 49 points". That figure
+had no code behind it anywhere in the repo; an outside audit could not
+reproduce it and neither could I. The row above is now part of the sweep.)
+The reason it cannot win is
 structural rather than a bug: with two feeds the served price is their median,
 so a single feed in error by *m* moves the output by *m/2*. A 50 bps tolerance
 therefore only registers harm once one feed is 100 bps out — the same number
@@ -248,10 +261,16 @@ other threshold ties across every value tested above it — a divergence band of
 10⁹ scores exactly the same as the one that was picked. An earlier report said
 "9 values tie", which was the plateau's intersection with a 12-point candidate
 grid, not the plateau: a dense scan finds 2,962 consecutive bands scoring
-identically, unbounded above. The report now says `NO UPPER EDGE`. An earlier version hid this — coordinate ascent from the hand-typed
-seed accepts strict improvements only, so a parameter the data cannot constrain
-kept its initialisation of 100 bps, and that constant was published as a
-learned result on the same page that attacked hand-typed constants.
+identically, unbounded above. The report now says `NO UPPER EDGE`.
+
+An earlier version hid this, and then explained it wrongly. The explanation
+given was that coordinate ascent "accepts strict improvements only", so an
+unconstrained parameter keeps its initialisation of 100 bps. It does not: the
+test is `topNet >= bestNet`, ties included, so such a parameter moves to the
+**median of the tied set**. The condition meant to make it strict called a
+property the function never returns, so it was dead code that always evaluated
+true. Either way a hand-typed constant was published as a learned result, on
+the same page that attacked hand-typed constants.
 
 **A divergence guard cannot see common-mode error.** This is now measured
 rather than suspected: the three materially-wrong prices on the held-out half
@@ -349,6 +368,12 @@ From the fourth review round, which was the worst:
 - **`tolBps` had no mutation coverage.** Setting the constant that defines
   "wrong" to 500 erased the project's result while the suite still printed
   "21/21 mutants caught".
+- **The chain cannot be corrected.** Fixing the leak lowered the fitter's score
+  to 940; the incumbent's pre-fix 938 sets the margin bar at 956, so the
+  corrected policy was proposed and **refused** — receipt `17eb1bb6…` above. A
+  promotion rule on self-reported scores only ratchets upward, and this one has
+  no override. The deployed policy is one bug behind the published code, on
+  purpose, and that is now documented rather than quietly re-deployed over.
 - **"Accepts strict improvements only" was dead code.** The guard called a
   property the function never returns, so it was always true and ties were
   always taken. That sentence was the published explanation for why the 100 bps
