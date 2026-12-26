@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="96" fill="#0B0E14"/>
+  <g transform="translate(16,40) scale(1.04)">
+    <!-- crest: three feed ticks as swept-back feathers.
+         the stub is grey, because one feed is always refused. -->
+    <path d="M172 168 C136 136 108 100 86 58 C140 80 190 120 218 152 Z" fill="#F5B700"/>
+    <path d="M190 160 C166 124 142 86 122 30 C166 64 206 112 228 148 Z" fill="#F5B700"/>
+    <path d="M214 150 C194 110 176 68 164 22 C200 58 232 104 250 142 Z" fill="#F5B700"/>
+    <path d="M248 154 C250 122 258 94 272 60 C288 96 286 130 276 156 Z" fill="#39414F"/>
+    <!-- head -->
+    <path d="M306 206
+             C300 166 272 142 230 140
+             C168 136 122 188 122 258
+             C122 328 170 374 232 370
+             C280 367 304 338 310 302
+             L308 262 Z"
+          fill="#F5B700"/>
+    <!-- beak: bulges forward, then tapers to a point aimed down and back.
+         the taper carries the parrot at sizes where no detail survives. -->
+    <path d="M262 184
+             C344 172 410 202 428 242
+             C440 278 412 330 356 356
+             C346 360 338 356 338 346
+             C336 328 326 316 310 308
+             C300 303 288 300 278 300
+             C292 262 294 222 262 196 Z"
+          fill="#E8590C"/>
+    <!-- the gape, following the lower edge of the upper mandible -->
+    <path d="M286 298 C318 304 344 322 358 348" stroke="#A33209" stroke-width="15"
+          stroke-linecap="round" fill="none"/>
+    <circle cx="330" cy="214" r="7" fill="#0B0E14" opacity="0.7"/>
+    <!-- eye -->
+    <circle cx="246" cy="232" r="32" fill="#0B0E14"/>
+    <circle cx="256" cy="223" r="10" fill="#F5B700"/>
+  </g>
+</svg>
